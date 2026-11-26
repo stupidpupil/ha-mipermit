@@ -112,5 +112,3 @@ all_active_permits:
 
 - The `permit_type` parameter is a **case-sensitive regular expression**, so
   `Red` matches `"(762 available) - Visitor - Red (850 x 1 hour) - 1 hour"`.
-  Use `(?i)red` for case-insensitive matching.
-

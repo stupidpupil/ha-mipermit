@@ -160,8 +160,15 @@ class MiPermitBrowser:
 
 
     async def _scrape_active_permits(self, cdp: "CDPSession") -> list[dict[str, str]]:
-        """Scrape the permits table and return active rows only."""
-        await cdp.wait_for_element("#tblVisitorsCurrentBody", timeout=ELEMENT_TIMEOUT)
+        """Scrape the permits table and return active rows only.
+
+        If there are no permits for the selected date range, MiPermit omits the
+        table and shows an "There are no permits to show..." alert instead, so
+        we wait for either and return an empty list in the latter case.
+        """
+        if not await cdp.wait_for_permits_or_empty(timeout=ELEMENT_TIMEOUT):
+            _LOGGER.debug("No permits to show; returning empty list")
+            return []
 
         rows: list[dict] = await cdp.evaluate("""
             () => {
@@ -192,7 +199,8 @@ class MiPermitBrowser:
                 for (const row of rows) {
 
                     const innerTextForCellIdStartsWith = function(startsWith){
-                        return row.querySelector("[id^="+startsWith+"]").innerText.trim();
+                        const cell = row.querySelector("[id^="+startsWith+"]");
+                        return cell ? cell.innerText.trim() : "";
                     }
 
                     const registration = innerTextForCellIdStartsWith("tdVisitorsCurrentVehicle");
@@ -314,7 +322,7 @@ class MiPermitBrowser:
         await cdp.wait_for_element("#cmdConfirmVisitor", timeout=ELEMENT_TIMEOUT)
         await cdp.click("#cmdConfirmVisitor")
         await cdp.wait_for_load(timeout=NAV_TIMEOUT)
-        await cdp.wait_for_element("table", timeout=ELEMENT_TIMEOUT)
+        await cdp.wait_for_permits_or_empty(timeout=ELEMENT_TIMEOUT)
         _LOGGER.debug("Confirmed permit modal, page reloaded")
 
 
@@ -418,6 +426,40 @@ class CDPSession:
             if asyncio.get_event_loop().time() >= deadline:
                 raise asyncio.TimeoutError(
                     f"Timed out waiting for element '{selector}'"
+                )
+            await asyncio.sleep(POLL_INTERVAL)
+
+    async def wait_for_permits_or_empty(
+        self, timeout: float = ELEMENT_TIMEOUT
+    ) -> bool:
+        """Wait for the permits table or the "no permits" alert.
+
+        Returns True if the permits table is present, False if the page shows
+        the empty-state alert. Raises asyncio.TimeoutError if neither appears.
+        """
+        expression = """
+            (() => {
+                if (document.querySelector("#tblVisitorsCurrentBody")) return "table";
+                const empty = Array.from(
+                    document.querySelectorAll(".alert.alert-info")
+                ).some(el => /no permits to show/i.test(el.innerText));
+                return empty ? "empty" : null;
+            })()
+        """
+        deadline = asyncio.get_event_loop().time() + timeout
+        while True:
+            result = await self._send("Runtime.evaluate", {
+                "expression": expression,
+                "returnByValue": True,
+            })
+            state = result.get("result", {}).get("value")
+            if state == "table":
+                return True
+            if state == "empty":
+                return False
+            if asyncio.get_event_loop().time() >= deadline:
+                raise asyncio.TimeoutError(
+                    "Timed out waiting for permits table or 'no permits' message"
                 )
             await asyncio.sleep(POLL_INTERVAL)
 

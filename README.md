@@ -110,5 +110,19 @@ all_active_permits:
   logs in to MiPermit, and navigates the site. Expect each call to take 10–30
   seconds depending on network conditions.
 
+- On failure, actions return `success: false` with an `error` message. If
+  `activate_permit` fails *after* the permit was submitted (e.g. the page
+  didn't load afterwards), the response also has `outcome_unknown: true`. The
+  permit may well have been issued, so **check before retrying**:
+
+  ```yaml
+  success: false
+  outcome_unknown: true
+  error: "The permit was submitted but the result could not be verified; check MiPermit before retrying. (…)"
+  ```
+
+- Overlapping `activate_permit` calls for the same account run one at a time,
+  and each action gives up after 3 minutes.
+
 - The `permit_type` parameter is a **case-sensitive regular expression**, so
   `Red` matches `"(762 available) - Visitor - Red (850 x 1 hour) - 1 hour"`.

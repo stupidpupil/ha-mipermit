@@ -26,6 +26,18 @@ _LOGGER = logging.getLogger(__name__)
 NAV_TIMEOUT = 30.0
 ELEMENT_TIMEOUT = 15.0
 POLL_INTERVAL = 0.25
+# Upper bound on a whole service call (login, navigation, form, scrape)
+SERVICE_TIMEOUT = 180.0
+
+# One lock per MiPermit account, so activations never overlap
+_ACTIVATION_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+def _describe(exc: BaseException) -> str:
+    """Return a useful message even for exceptions with no text (e.g. timeouts)."""
+    if isinstance(exc, TimeoutError) and not str(exc):
+        return f"Timed out after {SERVICE_TIMEOUT:.0f} seconds"
+    return str(exc) or type(exc).__name__
 
 
 class MiPermitBrowser:
@@ -43,6 +55,8 @@ class MiPermitBrowser:
         self._username = username
         self._password = password
         self._cdp_url = cdp_url
+        # Set just before the confirm button is clicked in activate_permit
+        self._confirm_clicked = False
 
     # ------------------------------------------------------------------
     # Public API
@@ -56,16 +70,17 @@ class MiPermitBrowser:
     async def get_active_permits(self, operator: str) -> dict[str, Any]:
         """Return all active permits for the given operator."""
         try:
-            async with CDPSession(self._cdp_url) as cdp:
-                await self._do_login(cdp)
-                await self._navigate_to_operator(cdp, operator)
-                permits = await self._scrape_active_permits(cdp)
-                return {"success": True, "permits": permits}
+            async with asyncio.timeout(SERVICE_TIMEOUT):
+                async with CDPSession(self._cdp_url) as cdp:
+                    await self._do_login(cdp)
+                    await self._navigate_to_operator(cdp, operator)
+                    permits = await self._scrape_active_permits(cdp)
+                    return {"success": True, "permits": permits}
         except MiPermitError as exc:
             return {"success": False, "error": str(exc)}
         except Exception as exc:  # noqa: BLE001
             _LOGGER.exception("Unexpected error in get_active_permits")
-            return {"success": False, "error": str(exc)}
+            return {"success": False, "error": _describe(exc)}
 
     async def activate_permit(
         self,
@@ -74,31 +89,69 @@ class MiPermitBrowser:
         permit_type: str,
         duration: int,
     ) -> dict[str, Any]:
-        """Activate a visitor permit and return the result."""
-        try:
-            async with CDPSession(self._cdp_url) as cdp:
-                await self._do_login(cdp)
-                await self._navigate_to_operator(cdp, operator)
-                await self._fill_permit_form(cdp, registration, permit_type, duration)
-                await self._confirm_modal(cdp)
-                permits = await self._scrape_active_permits(cdp)
-                new_permit = next(
-                    (
-                        p for p in permits
-                        if p["registration"].upper() == registration.upper()
-                    ),
-                    None,
-                )
-                return {
-                    "success": True,
-                    "permit": new_permit,
-                    "all_active_permits": permits,
-                }
-        except MiPermitError as exc:
-            return {"success": False, "error": str(exc)}
-        except Exception as exc:  # noqa: BLE001
-            _LOGGER.exception("Unexpected error in activate_permit")
-            return {"success": False, "error": str(exc)}
+        """Activate a visitor permit and return the result.
+
+        Activations for the same account are serialised, so two overlapping
+        calls can't both get as far as confirming.
+
+        If anything fails after the confirm button may have been clicked, the
+        response has ``outcome_unknown: true``: the permit may well have been
+        issued, so callers should check before retrying.
+        """
+        lock = _ACTIVATION_LOCKS.setdefault(self._username, asyncio.Lock())
+        async with lock:
+            self._confirm_clicked = False
+            try:
+                async with asyncio.timeout(SERVICE_TIMEOUT):
+                    return await self._activate_permit(
+                        operator, registration, permit_type, duration
+                    )
+            except Exception as exc:  # noqa: BLE001
+                if self._confirm_clicked:
+                    _LOGGER.exception(
+                        "Error after confirming permit for %s; outcome unknown",
+                        registration,
+                    )
+                    return {
+                        "success": False,
+                        "outcome_unknown": True,
+                        "error": (
+                            "The permit was submitted but the result could not "
+                            "be verified; check MiPermit before retrying. "
+                            f"({_describe(exc)})"
+                        ),
+                    }
+                if isinstance(exc, MiPermitError):
+                    return {"success": False, "error": str(exc)}
+                _LOGGER.exception("Unexpected error in activate_permit")
+                return {"success": False, "error": _describe(exc)}
+
+    async def _activate_permit(
+        self,
+        operator: str,
+        registration: str,
+        permit_type: str,
+        duration: int,
+    ) -> dict[str, Any]:
+        """Do the work of activate_permit (without the error handling)."""
+        async with CDPSession(self._cdp_url) as cdp:
+            await self._do_login(cdp)
+            await self._navigate_to_operator(cdp, operator)
+            await self._fill_permit_form(cdp, registration, permit_type, duration)
+            await self._confirm_modal(cdp)
+            permits = await self._scrape_active_permits(cdp)
+            new_permit = next(
+                (
+                    p for p in permits
+                    if p["registration"].upper() == registration.upper()
+                ),
+                None,
+            )
+            return {
+                "success": True,
+                "permit": new_permit,
+                "all_active_permits": permits,
+            }
 
     # ------------------------------------------------------------------
     # Page interaction helpers
@@ -324,6 +377,9 @@ class MiPermitBrowser:
         """Wait for the confirmation modal and click Confirm."""
         await cdp.wait_for_element("#cmdConfirmVisitor", timeout=ELEMENT_TIMEOUT)
         cdp.clear_events()
+        # From here on the permit may have been issued, even if the click
+        # call itself appears to fail.
+        self._confirm_clicked = True
         await cdp.click("#cmdConfirmVisitor")
         # The permit has (probably) been issued by this point, so don't fail the
         # whole call just because no load event arrived — fall through and

@@ -124,5 +124,15 @@ all_active_permits:
 - Overlapping `activate_permit` calls for the same account run one at a time,
   and each action gives up after 3 minutes.
 
-- The `permit_type` parameter is a **case-sensitive regular expression**, so
-  `Red` matches `"(762 available) - Visitor - Red (850 x 1 hour) - 1 hour"`.
+- The `permit_type` parameter is a **case-sensitive JavaScript regular
+  expression**, so `Red` matches
+  `"(762 available) - Visitor - Red (850 x 1 hour) - 1 hour"`. The first
+  matching option is used. If nothing matches, the error lists the options.
+
+- The `operator` is matched against the operators listed on MiPermit, ignoring
+  case and extra spaces. An exact name is preferred; otherwise part of a name
+  is accepted if only one operator contains it. If the name is ambiguous or
+  not found, the error lists the candidates.
+
+- Spaces in `registration` are ignored and it is uppercased, so `bd51 smr`
+  and `BD51SMR` are treated the same.

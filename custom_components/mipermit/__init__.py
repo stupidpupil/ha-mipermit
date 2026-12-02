@@ -9,7 +9,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 
 from .const import DOMAIN, SERVICE_GET_PERMITS, SERVICE_ACTIVATE_PERMIT, CONF_CDP_URL
-from .browser import MiPermitBrowser
+from .browser import MiPermitBrowser, normalise_registration
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -22,7 +22,9 @@ GET_PERMITS_SCHEMA = vol.Schema(
 ACTIVATE_PERMIT_SCHEMA = vol.Schema(
     {
         vol.Required("operator"): str,
-        vol.Required("registration"): str,
+        vol.Required("registration"): vol.All(
+            str, normalise_registration, vol.Length(min=1)
+        ),
         vol.Required("permit_type"): str,
         vol.Required("duration"): vol.All(int, vol.Range(min=1, max=100)),
     }

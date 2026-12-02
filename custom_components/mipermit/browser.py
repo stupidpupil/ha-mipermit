@@ -12,7 +12,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import re
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -35,6 +34,15 @@ CLOSE_TIMEOUT = 5.0
 
 # One lock per MiPermit account, so activations never overlap
 _ACTIVATION_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+def normalise_registration(registration: str) -> str:
+    """Return a vehicle registration uppercased with all whitespace removed.
+
+    "bd51 smr" and "BD51SMR" are the same vehicle; UK registrations carry no
+    meaning in their spacing.
+    """
+    return "".join(registration.split()).upper()
 
 
 def _describe(exc: BaseException) -> str:
@@ -102,6 +110,7 @@ class MiPermitBrowser:
         response has ``outcome_unknown: true``: the permit may well have been
         issued, so callers should check before retrying.
         """
+        registration = normalise_registration(registration)
         lock = _ACTIVATION_LOCKS.setdefault(self._username, asyncio.Lock())
         async with lock:
             self._confirm_clicked = False
@@ -147,7 +156,7 @@ class MiPermitBrowser:
             new_permit = next(
                 (
                     p for p in permits
-                    if p["registration"].upper() == registration.upper()
+                    if normalise_registration(p["registration"]) == registration
                 ),
                 None,
             )
@@ -183,19 +192,46 @@ class MiPermitBrowser:
         await cdp.click("li#activate a")
         await cdp.wait_for_load(timeout=NAV_TIMEOUT)
 
-        # Find the index of the operator form whose text contains the operator name
-        form_index = await cdp.evaluate("""
+        # Pick the operator form. Prefer a form with a line of text exactly
+        # equal to the operator name (ignoring case and surrounding spaces);
+        # otherwise accept a substring match only if it is unambiguous.
+        match = await cdp.evaluate("""
             (operator) => {
+                const norm = s => s.replace(/\\s+/g, " ").trim().toLowerCase();
+                const wanted = norm(operator);
                 const forms = Array.from(document.querySelectorAll(
                     'form[action^="../Application/ModuleLander.aspx"]'
                 ));
-                return forms.findIndex(f => f.innerText.includes(operator));
+                const labels = forms.map(
+                    f => f.innerText.replace(/\\s+/g, " ").trim().slice(0, 80)
+                );
+                const exact = forms.flatMap((f, i) =>
+                    f.innerText.split("\\n").some(line => norm(line) === wanted)
+                        ? [i] : []
+                );
+                const partial = forms.flatMap((f, i) =>
+                    norm(f.innerText).includes(wanted) ? [i] : []
+                );
+                const hits = exact.length ? exact : partial;
+                return {
+                    index: hits.length === 1 ? hits[0] : -1,
+                    matches: hits.map(i => labels[i]),
+                    available: labels,
+                };
             }
         """, arg=operator)
 
+        form_index = match["index"]
         if form_index == -1:
+            if match["matches"]:
+                raise MiPermitError(
+                    f"Car Park Operator '{operator}' is ambiguous on MiPermit; "
+                    f"it matches: {'; '.join(match['matches'])}"
+                )
+            available = "; ".join(match["available"]) or "none"
             raise MiPermitError(
-                f"Car Park Operator '{operator}' not found on MiPermit"
+                f"Car Park Operator '{operator}' not found on MiPermit "
+                f"(available: {available})"
             )
 
         # Submit that form via JS — avoids needing to click through the DOM
@@ -305,36 +341,45 @@ class MiPermitBrowser:
         await cdp.wait_for_element("#VisitorVRM", timeout=ELEMENT_TIMEOUT)
         await cdp.fill("#VisitorVRM", registration)
 
-        # Validate the regex before sending to the browser
-        try:
-            re.compile(permit_type)
-        except re.error as exc:
-            raise MiPermitError(
-                f"Invalid permit_type regex '{permit_type}': {exc}"
-            ) from exc
-
-        # Find and select the first matching permit type option
-        matched = await cdp.evaluate("""
+        # Find and select the first matching permit type option. The pattern
+        # is compiled with JavaScript's RegExp (not Python's re), since that's
+        # what actually runs; the two accept different syntax.
+        result = await cdp.evaluate("""
             (pattern) => {
+                let re;
+                try {
+                    re = new RegExp(pattern);
+                } catch (e) {
+                    return {invalid: e.message};
+                }
                 const select = document.querySelector("#VisitorPermitType");
-                if (!select) return null;
-                const re = new RegExp(pattern);
+                if (!select) return {available: []};
                 for (const opt of select.options) {
                     if (re.test(opt.text)) {
                         select.value = opt.value;
                         select.dispatchEvent(new Event("change", {bubbles: true}));
-                        return opt.text;
+                        return {matched: opt.text};
                     }
                 }
-                return null;
+                return {
+                    available: Array.from(select.options)
+                        .map(o => o.text.trim())
+                        .filter(t => t),
+                };
             }
         """, arg=permit_type)
 
-        if matched is None:
+        if "invalid" in result:
             raise MiPermitError(
-                f"No permit type matching '{permit_type}' found"
+                f"Invalid permit_type regex '{permit_type}': {result['invalid']}"
             )
-        _LOGGER.debug("Matched permit type option: %s", matched)
+        if "matched" not in result:
+            available = "; ".join(result["available"]) or "none"
+            raise MiPermitError(
+                f"No permit type matching '{permit_type}' found "
+                f"(available: {available})"
+            )
+        _LOGGER.debug("Matched permit type option: %s", result["matched"])
 
         await cdp.wait_for_element("#VisitorSpanLength", timeout=ELEMENT_TIMEOUT)
 

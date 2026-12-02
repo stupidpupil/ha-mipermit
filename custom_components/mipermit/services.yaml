@@ -7,8 +7,9 @@ get_permits:
     operator:
       name: Car Park Operator
       description: >
-        The exact name of the Car Park Operator as shown on the MiPermit website
-        (e.g. "Cardiff City Council").
+        The name of the Car Park Operator as shown on the MiPermit website
+        (e.g. "Cardiff City Council"). Case is ignored; part of the name is
+        accepted if it matches only one operator.
       required: true
       example: "Cardiff City Council"
       selector:
@@ -22,8 +23,9 @@ activate_permit:
     operator:
       name: Car Park Operator
       description: >
-        The exact name of the Car Park Operator as shown on the MiPermit website
-        (e.g. "Cardiff City Council").
+        The name of the Car Park Operator as shown on the MiPermit website
+        (e.g. "Cardiff City Council"). Case is ignored; part of the name is
+        accepted if it matches only one operator.
       required: true
       example: "Cardiff City Council"
       selector:
@@ -32,6 +34,7 @@ activate_permit:
       name: Vehicle Registration
       description: >
         The vehicle registration number to issue the permit for (e.g. "BD51SMR").
+        Spaces are ignored.
       required: true
       example: "BD51SMR"
       selector:
@@ -39,8 +42,8 @@ activate_permit:
     permit_type:
       name: Permit Type
       description: >
-        A case-sensitive regular expression matched against the permit type option
-        text to select the correct permit type (e.g. "Red").
+        A case-sensitive JavaScript regular expression matched against the permit
+        type option text; the first matching option is used (e.g. "Red").
       required: true
       example: "Red"
       selector:

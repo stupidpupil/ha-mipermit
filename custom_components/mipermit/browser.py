@@ -122,6 +122,7 @@ class MiPermitBrowser:
     async def _navigate_to_operator(self, cdp: "CDPSession", operator: str) -> None:
         """Click 'Activate Visitor Permit', then submit the operator form."""
         await cdp.wait_for_element("li#activate a", timeout=ELEMENT_TIMEOUT)
+        cdp.clear_events()
         await cdp.click("li#activate a")
         await cdp.wait_for_load(timeout=NAV_TIMEOUT)
 
@@ -141,6 +142,7 @@ class MiPermitBrowser:
             )
 
         # Submit that form via JS — avoids needing to click through the DOM
+        cdp.clear_events()
         await cdp.evaluate("""
             (index) => {
                 const forms = Array.from(document.querySelectorAll(
@@ -320,10 +322,19 @@ class MiPermitBrowser:
     async def _confirm_modal(self, cdp: "CDPSession") -> None:
         """Wait for the confirmation modal and click Confirm."""
         await cdp.wait_for_element("#cmdConfirmVisitor", timeout=ELEMENT_TIMEOUT)
+        cdp.clear_events()
         await cdp.click("#cmdConfirmVisitor")
-        await cdp.wait_for_load(timeout=NAV_TIMEOUT)
+        # The permit has (probably) been issued by this point, so don't fail the
+        # whole call just because no load event arrived — fall through and
+        # scrape whatever the page now shows.
+        try:
+            await cdp.wait_for_load(timeout=NAV_TIMEOUT)
+            _LOGGER.debug("Confirmed permit modal, page reloaded")
+        except asyncio.TimeoutError:
+            _LOGGER.warning(
+                "No page load seen after confirming permit; scraping current page"
+            )
         await cdp.wait_for_permits_or_empty(timeout=ELEMENT_TIMEOUT)
-        _LOGGER.debug("Confirmed permit modal, page reloaded")
 
 
 # ---------------------------------------------------------------------------
@@ -366,8 +377,22 @@ class CDPSession:
     # Public helpers
     # ------------------------------------------------------------------
 
+    def clear_events(self) -> None:
+        """Discard queued CDP events.
+
+        Call this immediately before an action that triggers a navigation, so
+        that the following wait_for_load() waits for *that* navigation rather
+        than returning on a stale Page.loadEventFired from an earlier page.
+        """
+        while True:
+            try:
+                self._events.get_nowait()
+            except asyncio.QueueEmpty:
+                return
+
     async def navigate(self, url: str) -> None:
         """Navigate to a URL and wait for the page to load."""
+        self.clear_events()
         await self._send("Page.navigate", {"url": url})
         await self.wait_for_load(timeout=NAV_TIMEOUT)
         self._current_url = url

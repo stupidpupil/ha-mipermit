@@ -300,11 +300,12 @@ class MiPermitBrowser:
         # Click the Continue button
         clicked = await cdp.evaluate("""
             () => {
+                // Prefer the button wired to MiPermit's validation handler;
+                // fall back to any button whose label is exactly "Continue".
                 const btn = document.querySelector(
-                    "input[type='button'][value='Continue'], " +
-                    "button[type='button']"
-                ) || Array.from(document.querySelectorAll("input, button"))
-                    .find(el => el.value === "Continue" || el.innerText === "Continue");
+                    "button[onclick*='validateVisitorPermit']"
+                ) || Array.from(document.querySelectorAll("button, input[type='button']"))
+                    .find(el => (el.value || el.innerText || "").trim() === "Continue");
                 if (!btn) return false;
                 btn.click();
                 return true;

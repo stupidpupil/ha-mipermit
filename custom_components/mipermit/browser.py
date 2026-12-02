@@ -28,6 +28,10 @@ ELEMENT_TIMEOUT = 15.0
 POLL_INTERVAL = 0.25
 # Upper bound on a whole service call (login, navigation, form, scrape)
 SERVICE_TIMEOUT = 180.0
+# Upper bound on opening the Browserless tab and connecting to it
+CONNECT_TIMEOUT = 15.0
+# Upper bound on each best-effort cleanup step (closing tabs and sockets)
+CLOSE_TIMEOUT = 5.0
 
 # One lock per MiPermit account, so activations never overlap
 _ACTIVATION_LOCKS: dict[str, asyncio.Lock] = {}
@@ -418,6 +422,8 @@ class CDPSession:
         self._events: asyncio.Queue = asyncio.Queue()
         self._listener_task: asyncio.Task | None = None
         self._current_url: str = ""
+        # Set by the listener when the tab websocket goes away
+        self._connection_lost: CannotConnect | None = None
 
     # ------------------------------------------------------------------
     # Context manager
@@ -458,6 +464,7 @@ class CDPSession:
         """Wait until the page fires a loadEventFired CDP event."""
         deadline = asyncio.get_event_loop().time() + timeout
         while True:
+            self._raise_if_lost()
             remaining = deadline - asyncio.get_event_loop().time()
             if remaining <= 0:
                 raise asyncio.TimeoutError("Timed out waiting for page load")
@@ -602,7 +609,13 @@ class CDPSession:
     # ------------------------------------------------------------------
 
     async def _connect(self) -> None:
-        """Open a WebSocket connection to Browserless and enable Page/Runtime domains."""
+        """Open a tab in Browserless, connect to it, and enable Page/Runtime.
+
+        Every step is bounded by CONNECT_TIMEOUT. If any step fails, whatever
+        was opened so far (the tab, either websocket, the listener) is closed
+        again before CannotConnect is raised, since __aexit__ won't run when
+        __aenter__ fails.
+        """
         try:
             import websockets  # already in HA's dependency tree
         except ImportError as exc:
@@ -612,79 +625,85 @@ class CDPSession:
 
         # Browserless exposes a CDP endpoint at /chromium (v2) or / (v1).
         # We connect at the browser level then open a fresh target (tab).
-        browser_ws_url = self._browserless_url.rstrip("/") + "/chromium"
-
-        try:
-            browser_ws = await websockets.connect(browser_ws_url)
-        except Exception as exc:
-            raise CannotConnect(
-                f"Could not connect to Browserless at {browser_ws_url}: {exc}"
-            ) from exc
-
-        # Ask the browser to create a new target (blank tab)
-        msg_id = 1
-        await browser_ws.send(json.dumps({
-            "id": msg_id,
-            "method": "Target.createTarget",
-            "params": {"url": "about:blank"},
-        }))
-        raw = await browser_ws.recv()
-        resp = json.loads(raw)
-        target_id = resp["result"]["targetId"]
-
-        # Attach to the target to get its sessionId
-        msg_id += 1
-        await browser_ws.send(json.dumps({
-            "id": msg_id,
-            "method": "Target.attachToTarget",
-            "params": {"targetId": target_id, "flatten": True},
-        }))
-        # Drain messages until we get the attachedToTarget event
-        session_id = None
-        while session_id is None:
-            raw = await browser_ws.recv()
-            data = json.loads(raw)
-            if data.get("method") == "Target.attachedToTarget":
-                session_id = data["params"]["sessionId"]
-
-
-        # Now open a direct WebSocket to the target's devtools endpoint
-        # Browserless exposes per-target endpoints under /devtools/page/<targetId>
         base = self._browserless_url.rstrip("/")
-        tab_ws_url = f"{base}/devtools/page/{target_id}"
+        browser_ws_url = base + "/chromium"
+        browser_ws: Any = None
+        target_id: str | None = None
+        step = f"connecting to Browserless at {browser_ws_url}"
 
         try:
-            self._ws = await websockets.connect(tab_ws_url)
-        except Exception as exc:
-            raise CannotConnect(
-                f"Could not connect to CDP tab at {tab_ws_url}: {exc}"
-            ) from exc
+            async with asyncio.timeout(CONNECT_TIMEOUT):
+                browser_ws = await websockets.connect(browser_ws_url)
 
-        # Start background listener
-        self._listener_task = asyncio.create_task(self._listen())
+                step = "creating a browser tab"
+                result = await _browser_request(
+                    browser_ws, 1, "Target.createTarget", {"url": "about:blank"}
+                )
+                target_id = result["targetId"]
 
-        # Enable the domains we need
-        await self._send("Page.enable")
-        await self._send("Runtime.enable")
-        await browser_ws.close()
+                step = "attaching to the browser tab"
+                await _browser_request(
+                    browser_ws, 2, "Target.attachToTarget",
+                    {"targetId": target_id, "flatten": True},
+                )
 
+                # Browserless exposes per-target endpoints under
+                # /devtools/page/<targetId>
+                tab_ws_url = f"{base}/devtools/page/{target_id}"
+                step = f"connecting to CDP tab at {tab_ws_url}"
+                self._ws = await websockets.connect(tab_ws_url)
+                self._listener_task = asyncio.create_task(self._listen())
+
+                step = "enabling CDP domains"
+                await self._send("Page.enable")
+                await self._send("Runtime.enable")
+        except BaseException as exc:
+            # Also clean up on cancellation (e.g. the overall service timeout)
+            await self._disconnect()
+            if browser_ws is not None:
+                if target_id is not None:
+                    await _close_quietly(
+                        _browser_request(
+                            browser_ws, 3, "Target.closeTarget",
+                            {"targetId": target_id},
+                        )
+                    )
+                await _close_quietly(browser_ws.close())
+            if not isinstance(exc, Exception):
+                raise
+            if isinstance(exc, TimeoutError) and not str(exc):
+                exc = TimeoutError(f"timed out after {CONNECT_TIMEOUT:g}s")
+            raise CannotConnect(f"Failed while {step}: {exc}") from exc
+
+        await _close_quietly(browser_ws.close())
 
     async def _disconnect(self) -> None:
-        """Close the CDP WebSocket and cancel the listener task."""
+        """Close the tab, the CDP WebSocket, and the listener task.
+
+        Safe to call on a partially-connected session. Never raises.
+        """
+        if self._ws is not None and self._connection_lost is None:
+            # Best effort: don't leave the tab open in Browserless
+            await _close_quietly(self._send("Page.close", timeout=CLOSE_TIMEOUT))
         if self._listener_task:
             self._listener_task.cancel()
             try:
                 await self._listener_task
             except asyncio.CancelledError:
                 pass
-        if self._ws:
-            try:
-                await self._ws.close()
-            except Exception:  # noqa: BLE001
-                pass
+            self._listener_task = None
+        if self._ws is not None:
+            await _close_quietly(self._ws.close())
+            self._ws = None
 
     async def _listen(self) -> None:
-        """Background task: route incoming CDP messages to waiting futures or event queue."""
+        """Background task: route incoming CDP messages to waiting futures or event queue.
+
+        When the connection ends for any reason other than _disconnect()
+        cancelling this task, every outstanding command fails immediately
+        with CannotConnect, as does every later one.
+        """
+        reason = "connection to the browser closed"
         try:
             async for raw in self._ws:
                 try:
@@ -706,28 +725,79 @@ class CDPSession:
                             fut.set_result(msg.get("result", {}))
                 else:
                     # Unsolicited event (e.g. Page.loadEventFired)
-                    await self._events.put(msg)
+                    self._events.put_nowait(msg)
         except asyncio.CancelledError:
-            pass
+            raise
         except Exception as exc:  # noqa: BLE001
+            reason = f"lost connection to the browser: {exc}"
             _LOGGER.debug("CDP listener exiting: %s", exc)
 
-    async def _send(self, method: str, params: dict | None = None) -> dict:
+        self._connection_lost = CannotConnect(reason)
+        pending, self._pending = self._pending, {}
+        for fut in pending.values():
+            if not fut.done():
+                fut.set_exception(self._connection_lost)
+
+    def _raise_if_lost(self) -> None:
+        """Raise CannotConnect if the CDP connection has gone away."""
+        if self._connection_lost is not None:
+            raise self._connection_lost
+
+    async def _send(
+        self,
+        method: str,
+        params: dict | None = None,
+        timeout: float = NAV_TIMEOUT,
+    ) -> dict:
         """Send a CDP command and await its response."""
+        self._raise_if_lost()
         self._msg_id += 1
         msg_id = self._msg_id
         payload = {"id": msg_id, "method": method, "params": params or {}}
 
-        loop = asyncio.get_event_loop()
-        fut: asyncio.Future = loop.create_future()
+        fut: asyncio.Future = asyncio.get_running_loop().create_future()
         self._pending[msg_id] = fut
 
-        await self._ws.send(json.dumps(payload))
+        try:
+            await self._ws.send(json.dumps(payload))
+        except Exception as exc:  # noqa: BLE001
+            self._pending.pop(msg_id, None)
+            raise CannotConnect(
+                f"Could not send CDP command '{method}': {exc}"
+            ) from exc
 
         try:
-            return await asyncio.wait_for(fut, timeout=NAV_TIMEOUT)
+            return await asyncio.wait_for(fut, timeout=timeout)
         except asyncio.TimeoutError as exc:
             self._pending.pop(msg_id, None)
             raise asyncio.TimeoutError(
                 f"CDP command '{method}' timed out"
             ) from exc
+
+
+async def _browser_request(
+    ws: Any, msg_id: int, method: str, params: dict
+) -> dict:
+    """Send a command on a browser-level websocket and return its result.
+
+    Events and unrelated messages arriving in the meantime are skipped.
+    """
+    await ws.send(json.dumps({"id": msg_id, "method": method, "params": params}))
+    while True:
+        msg = json.loads(await ws.recv())
+        if msg.get("id") != msg_id:
+            continue
+        if "error" in msg:
+            raise MiPermitError(
+                f"{method} failed: {msg['error'].get('message', msg['error'])}"
+            )
+        return msg.get("result", {})
+
+
+async def _close_quietly(awaitable: Any) -> None:
+    """Await a cleanup step, bounded by CLOSE_TIMEOUT, ignoring any error."""
+    try:
+        async with asyncio.timeout(CLOSE_TIMEOUT):
+            await awaitable
+    except Exception:  # noqa: BLE001
+        pass

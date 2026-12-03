@@ -163,3 +163,13 @@ python3.14 -m venv .venv
   fake MiPermit page.
 
 None of the tests contact MiPermit or need Browserless.
+
+Code is linted and formatted with [ruff](https://docs.astral.sh/ruff/), using
+Home Assistant core's rule set (`[tool.ruff]` in `pyproject.toml`). CI checks
+both:
+
+```sh
+.venv/bin/pip install -r requirements_lint.txt
+.venv/bin/ruff check --fix .
+.venv/bin/ruff format .
+```

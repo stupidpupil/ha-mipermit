@@ -7,10 +7,10 @@ in-page JavaScript.
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import Any, Self
 
-import pytest
 from homeassistant.core import HomeAssistant
+import pytest
 
 from custom_components.mipermit import browser
 from custom_components.mipermit.exceptions import MiPermitError
@@ -19,10 +19,10 @@ from custom_components.mipermit.exceptions import MiPermitError
 class FakeCDP:
     """Stands in for CDPSession; only what _confirm_modal touches."""
 
-    async def __aenter__(self) -> FakeCDP:
+    async def __aenter__(self) -> Self:
         return self
 
-    async def __aexit__(self, *_: Any) -> None:
+    async def __aexit__(self, *_: object) -> None:
         pass
 
     def clear_events(self) -> None:
@@ -45,7 +45,7 @@ PERMIT = {"registration": "BD51 SMR", "status": "Active"}
 
 
 def make_browser(hass: HomeAssistant, **steps: Any) -> browser.MiPermitBrowser:
-    """A MiPermitBrowser whose page steps succeed unless overridden."""
+    """Return a MiPermitBrowser whose page steps succeed unless overridden."""
     br = browser.MiPermitBrowser(hass, "user", "pw", "ws://unused")
     br._cdp_session = FakeCDP  # type: ignore[method-assign]
 

@@ -12,8 +12,8 @@ import logging
 import shutil
 from typing import Any
 
-import pytest
 from homeassistant.core import HomeAssistant
+import pytest
 
 from custom_components.mipermit import browser
 from custom_components.mipermit.exceptions import (

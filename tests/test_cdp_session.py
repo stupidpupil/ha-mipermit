@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator, Callable
 import json
 import time
-from collections.abc import AsyncIterator, Callable
 
 import aiohttp
-import pytest
 from aiohttp import web
+import pytest
 
 from custom_components.mipermit import browser
 from custom_components.mipermit.browser import CDPSession
@@ -64,7 +64,7 @@ class FakeBrowserless:
 
     async def page(self, request: web.Request) -> web.StreamResponse:
         if request.match_info["target_id"] == "bad":
-            raise web.HTTPNotFound()
+            raise web.HTTPNotFound
         ws = web.WebSocketResponse()
         await ws.prepare(request)
         self.log.append("tab:open")
@@ -182,8 +182,11 @@ async def test_outer_timeout_during_connect_cleans_up(
 ) -> None:
     monkeypatch.setattr(browser, "CONNECT_TIMEOUT", 5)
     browserless.create = "hang"
+
+    async def connect_with_deadline() -> None:
+        async with asyncio.timeout(0.2), CDPSession(http, browserless.url):
+            pass
+
     with pytest.raises(TimeoutError):
-        async with asyncio.timeout(0.2):
-            async with CDPSession(http, browserless.url):
-                pass
+        await connect_with_deadline()
     await until(lambda: "browser:closed" in browserless.log)

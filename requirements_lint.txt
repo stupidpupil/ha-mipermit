@@ -1,0 +1,2 @@
+# Linter/formatter used in CI (see [tool.ruff] in pyproject.toml).
+ruff==0.17.6

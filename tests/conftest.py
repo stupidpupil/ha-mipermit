@@ -5,7 +5,6 @@ import pytest
 
 from custom_components.mipermit import browser
 
-
 # pytest-homeassistant's hass fixture loads custom_components/ by default.
 
 

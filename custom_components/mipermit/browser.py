@@ -1,4 +1,4 @@
-"""CDP-based browser automation for MiPermit.
+r"""CDP-based browser automation for MiPermit.
 
 Communicates with a remote Browserless Chrome instance using the Chrome
 DevTools Protocol (CDP) directly over WebSockets (via aiohttp, which Home
@@ -8,24 +8,24 @@ Playwright or any other browser automation library.
 All public methods are async and run on the HA event loop. No executor
 thread is needed.
 
-JavaScript run in the page is written as raw strings (r\"\"\"...\"\"\"), so
-regexes and escapes such as /\\d+/ or "\\n" are written exactly as they would
-be in a .js file. Keep the r prefix on any new snippet.
+JavaScript run in the page is written as raw string literals (with an r
+prefix), so regexes and escapes such as /\d+/ or "\n" are written exactly as
+they would be in a .js file. Keep the r prefix on any new snippet.
 """
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
-from typing import Any
+from typing import Any, Self
 
 import aiohttp
-
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import URL_LOGIN
-from .exceptions import MiPermitError, InvalidCredentials, CannotConnect, SiteTimeout
+from .exceptions import CannotConnect, InvalidCredentials, MiPermitError, SiteTimeout
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -78,7 +78,7 @@ class MiPermitBrowser:
         # Set just before the confirm button is clicked in activate_permit
         self._confirm_clicked = False
 
-    def _cdp_session(self) -> "CDPSession":
+    def _cdp_session(self) -> CDPSession:
         """Return a new CDP session using HA's shared aiohttp client."""
         return CDPSession(async_get_clientsession(self._hass), self._cdp_url)
 
@@ -106,10 +106,10 @@ class MiPermitBrowser:
                     return {"success": True, "permits": permits}
         except MiPermitError as exc:
             return {"success": False, "error": str(exc)}
-        except asyncio.TimeoutError as exc:
+        except TimeoutError as exc:
             _LOGGER.warning("get_permits timed out: %s", _describe(exc))
             return {"success": False, "error": _describe(exc)}
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             _LOGGER.exception("Unexpected error in get_active_permits")
             return {"success": False, "error": _describe(exc)}
 
@@ -138,7 +138,7 @@ class MiPermitBrowser:
                     return await self._activate_permit(
                         operator, registration, permit_type, duration
                     )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 if self._confirm_clicked:
                     _LOGGER.exception(
                         "Error after confirming permit for %s; outcome unknown",
@@ -194,7 +194,7 @@ class MiPermitBrowser:
     # Page interaction helpers
     # ------------------------------------------------------------------
 
-    async def _do_login(self, cdp: "CDPSession") -> None:
+    async def _do_login(self, cdp: CDPSession) -> None:
         """Log in to MiPermit.
 
         Raises InvalidCredentials only when MiPermit visibly rejects the login,
@@ -204,7 +204,7 @@ class MiPermitBrowser:
         try:
             await cdp.navigate(URL_LOGIN)
             await cdp.wait_for_element("#MemberNumber", timeout=ELEMENT_TIMEOUT)
-        except asyncio.TimeoutError as exc:
+        except TimeoutError as exc:
             raise SiteTimeout("The MiPermit login page didn't load in time") from exc
 
         await cdp.fill("#MemberNumber", self._username)
@@ -257,7 +257,7 @@ class MiPermitBrowser:
                 )
             await asyncio.sleep(POLL_INTERVAL)
 
-    async def _navigate_to_operator(self, cdp: "CDPSession", operator: str) -> None:
+    async def _navigate_to_operator(self, cdp: CDPSession, operator: str) -> None:
         """Click 'Activate Visitor Permit', then submit the operator form."""
         await cdp.wait_for_element("li#activate a", timeout=ELEMENT_TIMEOUT)
         cdp.clear_events()
@@ -326,7 +326,7 @@ class MiPermitBrowser:
         _LOGGER.debug("Navigated to VisitorsManagement for operator: %s", operator)
 
 
-    async def _scrape_active_permits(self, cdp: "CDPSession") -> list[dict[str, str]]:
+    async def _scrape_active_permits(self, cdp: CDPSession) -> list[dict[str, str]]:
         """Scrape the permits table and return active rows only.
 
         If there are no permits for the selected date range, MiPermit omits the
@@ -357,7 +357,7 @@ class MiPermitBrowser:
                 }
 
                 const haDateTimeFromMiPermitDateTime = function(mpdt){
-                    const zdt = zonedDateTimeFromMiPermitDateTime(mpdt); 
+                    const zdt = zonedDateTimeFromMiPermitDateTime(mpdt);
                     if (zdt == null) return null;
                     return zdt.toString({timeZoneName:"never"});
                 }
@@ -404,7 +404,7 @@ class MiPermitBrowser:
 
     async def _fill_permit_form(
         self,
-        cdp: "CDPSession",
+        cdp: CDPSession,
         registration: str,
         permit_type: str,
         duration: int,
@@ -494,7 +494,7 @@ class MiPermitBrowser:
             registration, permit_type, duration,
         )
 
-    async def _confirm_modal(self, cdp: "CDPSession") -> None:
+    async def _confirm_modal(self, cdp: CDPSession) -> None:
         """Wait for the confirmation modal and click Confirm."""
         await cdp.wait_for_element("#cmdConfirmVisitor", timeout=ELEMENT_TIMEOUT)
         cdp.clear_events()
@@ -508,7 +508,7 @@ class MiPermitBrowser:
         try:
             await cdp.wait_for_load(timeout=NAV_TIMEOUT)
             _LOGGER.debug("Confirmed permit modal, page reloaded")
-        except asyncio.TimeoutError:
+        except TimeoutError:
             _LOGGER.warning(
                 "No page load seen after confirming permit; scraping current page"
             )
@@ -520,8 +520,7 @@ class MiPermitBrowser:
 # ---------------------------------------------------------------------------
 
 class CDPSession:
-    """
-    Minimal async CDP client for driving a remote Browserless Chrome instance.
+    """Minimal async CDP client for driving a remote Browserless Chrome instance.
 
     Opens a WebSocket connection to Browserless, creates a fresh browser
     target (tab), and exposes navigate / wait / evaluate / fill / click helpers.
@@ -534,6 +533,7 @@ class CDPSession:
     def __init__(
         self, http: aiohttp.ClientSession, browserless_url: str
     ) -> None:
+        """Prepare a session; nothing connects until the context is entered."""
         self._http = http
         self._browserless_url = browserless_url
         # aiohttp websocket connection to the tab
@@ -549,11 +549,13 @@ class CDPSession:
     # Context manager
     # ------------------------------------------------------------------
 
-    async def __aenter__(self) -> "CDPSession":
+    async def __aenter__(self) -> Self:
+        """Open a Browserless tab and connect to it."""
         await self._connect()
         return self
 
-    async def __aexit__(self, *_: Any) -> None:
+    async def __aexit__(self, *_: object) -> None:
+        """Close the tab and the connection."""
         await self._disconnect()
 
     # ------------------------------------------------------------------
@@ -586,17 +588,17 @@ class CDPSession:
             self._raise_if_lost()
             remaining = deadline - asyncio.get_running_loop().time()
             if remaining <= 0:
-                raise asyncio.TimeoutError("Timed out waiting for page load")
+                raise TimeoutError("Timed out waiting for page load")
             try:
                 event = await asyncio.wait_for(
                     self._events.get(), timeout=min(remaining, 1.0)
                 )
                 if event.get("method") == "Page.loadEventFired":
                     return
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 # No event in this slice — check deadline and loop
                 if asyncio.get_running_loop().time() >= deadline:
-                    raise asyncio.TimeoutError("Timed out waiting for page load")
+                    raise TimeoutError("Timed out waiting for page load") from None
 
     async def wait_for_url_contains(
         self, fragment: str, timeout: float = NAV_TIMEOUT
@@ -612,7 +614,7 @@ class CDPSession:
             if fragment in current:
                 return
             if asyncio.get_running_loop().time() >= deadline:
-                raise asyncio.TimeoutError(
+                raise TimeoutError(
                     f"Timed out waiting for URL to contain '{fragment}'. "
                     f"Current URL: {current}"
                 )
@@ -631,7 +633,7 @@ class CDPSession:
             if result.get("result", {}).get("value") is True:
                 return
             if asyncio.get_running_loop().time() >= deadline:
-                raise asyncio.TimeoutError(
+                raise TimeoutError(
                     f"Timed out waiting for element '{selector}'"
                 )
             await asyncio.sleep(POLL_INTERVAL)
@@ -665,14 +667,13 @@ class CDPSession:
             if state == "empty":
                 return False
             if asyncio.get_running_loop().time() >= deadline:
-                raise asyncio.TimeoutError(
+                raise TimeoutError(
                     "Timed out waiting for permits table or 'no permits' message"
                 )
             await asyncio.sleep(POLL_INTERVAL)
 
     async def evaluate(self, expression: str, arg: Any = None) -> Any:
-        """
-        Evaluate a JS expression in the page context and return its value.
+        """Evaluate a JS expression in the page context and return its value.
 
         If `arg` is provided it is passed as the first argument to a function
         expression (the expression must be a function literal, e.g. "(x) => ...").
@@ -798,10 +799,8 @@ class CDPSession:
             await _close_quietly(self._send("Page.close", timeout=CLOSE_TIMEOUT))
         if self._listener_task:
             self._listener_task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await self._listener_task
-            except asyncio.CancelledError:
-                pass
             self._listener_task = None
         if self._ws is not None:
             await _close_quietly(self._ws.close())
@@ -819,40 +818,41 @@ class CDPSession:
             # Iteration stops when the websocket closes
             async for ws_msg in self._ws:
                 if ws_msg.type == aiohttp.WSMsgType.ERROR:
-                    raise ws_msg.data
-                if ws_msg.type != aiohttp.WSMsgType.TEXT:
-                    continue
-                try:
-                    msg = json.loads(ws_msg.data)
-                except json.JSONDecodeError:
-                    continue
-
-                if "id" in msg:
-                    # Response to a command we sent
-                    fut = self._pending.pop(msg["id"], None)
-                    if fut and not fut.done():
-                        if "error" in msg:
-                            fut.set_exception(
-                                MiPermitError(
-                                    f"CDP error: {msg['error'].get('message', msg['error'])}"
-                                )
-                            )
-                        else:
-                            fut.set_result(msg.get("result", {}))
-                else:
-                    # Unsolicited event (e.g. Page.loadEventFired)
-                    self._events.put_nowait(msg)
-        except asyncio.CancelledError:
-            raise
+                    reason = f"lost connection to the browser: {ws_msg.data}"
+                    break
+                if ws_msg.type == aiohttp.WSMsgType.TEXT:
+                    self._dispatch(ws_msg.data)
         except Exception as exc:  # noqa: BLE001
             reason = f"lost connection to the browser: {exc}"
-            _LOGGER.debug("CDP listener exiting: %s", exc)
+        _LOGGER.debug("CDP listener exiting: %s", reason)
 
         self._connection_lost = CannotConnect(reason)
         pending, self._pending = self._pending, {}
         for fut in pending.values():
             if not fut.done():
                 fut.set_exception(self._connection_lost)
+
+    def _dispatch(self, raw: str) -> None:
+        """Route one CDP message to its waiting command, or the event queue."""
+        try:
+            msg = json.loads(raw)
+        except json.JSONDecodeError:
+            return
+
+        if "id" not in msg:
+            # Unsolicited event (e.g. Page.loadEventFired)
+            self._events.put_nowait(msg)
+            return
+
+        # Response to a command we sent
+        fut = self._pending.pop(msg["id"], None)
+        if fut is None or fut.done():
+            return
+        if "error" in msg:
+            error = msg["error"].get("message", msg["error"])
+            fut.set_exception(MiPermitError(f"CDP error: {error}"))
+        else:
+            fut.set_result(msg.get("result", {}))
 
     def _raise_if_lost(self) -> None:
         """Raise CannotConnect if the CDP connection has gone away."""
@@ -876,7 +876,7 @@ class CDPSession:
 
         try:
             await self._ws.send_str(json.dumps(payload))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self._pending.pop(msg_id, None)
             raise CannotConnect(
                 f"Could not send CDP command '{method}': {exc}"
@@ -884,9 +884,9 @@ class CDPSession:
 
         try:
             return await asyncio.wait_for(fut, timeout=timeout)
-        except asyncio.TimeoutError as exc:
+        except TimeoutError as exc:
             self._pending.pop(msg_id, None)
-            raise asyncio.TimeoutError(
+            raise TimeoutError(
                 f"CDP command '{method}' timed out"
             ) from exc
 

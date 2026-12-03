@@ -38,8 +38,8 @@ class FakeCDP:
     async def wait_for_load(self, **_: Any) -> None:
         pass
 
-    async def wait_for_permits_or_empty(self, **_: Any) -> bool:
-        return False
+    async def poll(self, *_: Any, **__: Any) -> str:
+        return "empty"
 
 
 PERMIT = {"registration": "BD51 SMR", "status": "Active"}

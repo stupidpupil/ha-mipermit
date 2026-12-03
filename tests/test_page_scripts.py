@@ -111,7 +111,7 @@ class NodeCDP:
     def clear_events(self) -> None:
         pass
 
-    async def navigate(self, *_: Any) -> None:
+    async def navigate(self, *_: Any, **__: Any) -> None:
         pass
 
     async def wait_for_element(self, *_: Any, **__: Any) -> None:
@@ -157,8 +157,8 @@ OPERATORS = {
 async def test_operator_selected(mipermit, operator: str, form_index: int) -> None:
     cdp = NodeCDP(OPERATORS)
     await mipermit._navigate_to_operator(cdp, operator)
-    submitted_index, _ = cdp.calls[-1]
-    assert submitted_index == form_index
+    submitted, _ = cdp.calls[-1]
+    assert submitted["index"] == form_index
 
 
 async def test_operator_ambiguous(mipermit) -> None:

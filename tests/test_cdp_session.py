@@ -11,8 +11,8 @@ import aiohttp
 from aiohttp import web
 import pytest
 
-from custom_components.mipermit import browser
-from custom_components.mipermit.browser import CDPSession
+from custom_components.mipermit import cdp as cdp_module
+from custom_components.mipermit.cdp import CDPSession
 from custom_components.mipermit.exceptions import CannotConnect
 
 
@@ -110,8 +110,8 @@ async def http() -> AsyncIterator[aiohttp.ClientSession]:
 
 @pytest.fixture(autouse=True)
 def short_timeouts(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(browser, "CONNECT_TIMEOUT", 0.5)
-    monkeypatch.setattr(browser, "CLOSE_TIMEOUT", 0.5)
+    monkeypatch.setattr(cdp_module, "CONNECT_TIMEOUT", 0.5)
+    monkeypatch.setattr(cdp_module, "CLOSE_TIMEOUT", 0.5)
 
 
 async def until(condition: Callable[[], bool], timeout: float = 2.0) -> None:
@@ -181,7 +181,7 @@ async def test_dropped_connection_fails_fast(browserless, http) -> None:
 async def test_outer_timeout_during_connect_cleans_up(
     browserless, http, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(browser, "CONNECT_TIMEOUT", 5)
+    monkeypatch.setattr(cdp_module, "CONNECT_TIMEOUT", 5)
     browserless.create = "hang"
 
     async def connect_with_deadline() -> None:

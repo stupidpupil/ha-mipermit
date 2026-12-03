@@ -12,5 +12,3 @@ CONF_CDP_URL = "cdp_url"
 
 # Default CDP WebSocket URL for the alexbelgium Browserless Chrome add-on
 DEFAULT_CDP_URL = "ws://homeassistant:3000"
-
-URL_LOGIN = "https://secure.mipermit.com/root/Application/Login.aspx"

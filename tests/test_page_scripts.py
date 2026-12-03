@@ -4,6 +4,7 @@ The page steps in MiPermitBrowser are driven through NodeCDP, which builds
 the call exactly as CDPSession.evaluate does and runs it in Node with a
 minimal fake DOM. Skipped when Node isn't installed.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -92,7 +93,11 @@ class NodeCDP:
         else:
             call_expr = f"({expression})()"
         proc = await asyncio.create_subprocess_exec(
-            "node", "-e", FAKE_DOM, json.dumps(self.page), call_expr,
+            "node",
+            "-e",
+            FAKE_DOM,
+            json.dumps(self.page),
+            call_expr,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -157,12 +162,16 @@ async def test_operator_selected(mipermit, operator: str, form_index: int) -> No
 
 
 async def test_operator_ambiguous(mipermit) -> None:
-    with pytest.raises(MiPermitError, match="'Cardiff' is ambiguous.*Cardiff City.*Cardiff Bay"):
+    with pytest.raises(
+        MiPermitError, match="'Cardiff' is ambiguous.*Cardiff City.*Cardiff Bay"
+    ):
         await mipermit._navigate_to_operator(NodeCDP(OPERATORS), "Cardiff")
 
 
 async def test_operator_not_found_lists_available(mipermit) -> None:
-    with pytest.raises(MiPermitError, match="not found.*available: .*Vale of Glamorgan"):
+    with pytest.raises(
+        MiPermitError, match="not found.*available: .*Vale of Glamorgan"
+    ):
         await mipermit._navigate_to_operator(NodeCDP(OPERATORS), "Swansea Council")
 
 
@@ -194,12 +203,16 @@ async def test_permit_form_filled(
 
 
 async def test_permit_type_python_only_regex_rejected(mipermit) -> None:
-    with pytest.raises(MiPermitError, match="Invalid permit_type regex '\\(\\?P<c>Blue\\)'"):
+    with pytest.raises(
+        MiPermitError, match="Invalid permit_type regex '\\(\\?P<c>Blue\\)'"
+    ):
         await mipermit._fill_permit_form(NodeCDP(FORM), "BD51SMR", "(?P<c>Blue)", 1)
 
 
 async def test_permit_type_no_match_lists_available(mipermit) -> None:
-    with pytest.raises(MiPermitError, match="No permit type matching 'Green'.*Visitor - Red"):
+    with pytest.raises(
+        MiPermitError, match="No permit type matching 'Green'.*Visitor - Red"
+    ):
         await mipermit._fill_permit_form(NodeCDP(FORM), "BD51SMR", "Green", 1)
 
 
@@ -233,12 +246,14 @@ async def test_login_succeeds_on_account_page(mipermit) -> None:
 async def test_login_rejected_quotes_mipermit_headline(mipermit) -> None:
     page = {
         "href": LOGIN,
-        "alerts": [{
-            # As MiPermit renders it: headline in <strong>, then advice
-            "strong": "Your login details are incorrect.",
-            "text": "Your login details are incorrect.\n\nIf you have forgotten "
-                    "your password, you can reset your password here.",
-        }],
+        "alerts": [
+            {
+                # As MiPermit renders it: headline in <strong>, then advice
+                "strong": "Your login details are incorrect.",
+                "text": "Your login details are incorrect.\n\nIf you have forgotten "
+                "your password, you can reset your password here.",
+            }
+        ],
     }
     with pytest.raises(
         InvalidCredentials,

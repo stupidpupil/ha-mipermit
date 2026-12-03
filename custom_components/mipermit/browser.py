@@ -12,6 +12,7 @@ JavaScript run in the page is written as raw string literals (with an r
 prefix), so regexes and escapes such as /\d+/ or "\n" are written exactly as
 they would be in a .js file. Keep the r prefix on any new snippet.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -156,9 +157,7 @@ class MiPermitBrowser:
                 if isinstance(exc, MiPermitError):
                     return {"success": False, "error": str(exc)}
                 if isinstance(exc, asyncio.TimeoutError):
-                    _LOGGER.warning(
-                        "activate_permit timed out: %s", _describe(exc)
-                    )
+                    _LOGGER.warning("activate_permit timed out: %s", _describe(exc))
                     return {"success": False, "error": _describe(exc)}
                 _LOGGER.exception("Unexpected error in activate_permit")
                 return {"success": False, "error": _describe(exc)}
@@ -179,7 +178,8 @@ class MiPermitBrowser:
             permits = await self._scrape_active_permits(cdp)
             new_permit = next(
                 (
-                    p for p in permits
+                    p
+                    for p in permits
                     if normalise_registration(p["registration"]) == registration
                 ),
                 None,
@@ -267,7 +267,8 @@ class MiPermitBrowser:
         # Pick the operator form. Prefer a form with a line of text exactly
         # equal to the operator name (ignoring case and surrounding spaces);
         # otherwise accept a substring match only if it is unambiguous.
-        match = await cdp.evaluate(r"""
+        match = await cdp.evaluate(
+            r"""
             (operator) => {
                 const norm = s => s.replace(/\s+/g, " ").trim().toLowerCase();
                 const wanted = norm(operator);
@@ -291,7 +292,9 @@ class MiPermitBrowser:
                     available: labels,
                 };
             }
-        """, arg=operator)
+        """,
+            arg=operator,
+        )
 
         form_index = match["index"]
         if form_index == -1:
@@ -308,7 +311,8 @@ class MiPermitBrowser:
 
         # Submit that form via JS — avoids needing to click through the DOM
         cdp.clear_events()
-        await cdp.evaluate(r"""
+        await cdp.evaluate(
+            r"""
             (index) => {
                 const forms = Array.from(document.querySelectorAll(
                     'form[action^="../Application/ModuleLander.aspx"]'
@@ -319,12 +323,13 @@ class MiPermitBrowser:
                 if (btn) btn.click();
                 else forms[index].submit();
             }
-        """, arg=form_index)
+        """,
+            arg=form_index,
+        )
 
         await cdp.wait_for_url_contains("VisitorsManagement", timeout=NAV_TIMEOUT)
         await cdp.wait_for_load(timeout=NAV_TIMEOUT)
         _LOGGER.debug("Navigated to VisitorsManagement for operator: %s", operator)
-
 
     async def _scrape_active_permits(self, cdp: CDPSession) -> list[dict[str, str]]:
         """Scrape the permits table and return active rows only.
@@ -416,7 +421,8 @@ class MiPermitBrowser:
         # Find and select the first matching permit type option. The pattern
         # is compiled with JavaScript's RegExp (not Python's re), since that's
         # what actually runs; the two accept different syntax.
-        result = await cdp.evaluate(r"""
+        result = await cdp.evaluate(
+            r"""
             (pattern) => {
                 let re;
                 try {
@@ -439,7 +445,9 @@ class MiPermitBrowser:
                         .filter(t => t),
                 };
             }
-        """, arg=permit_type)
+        """,
+            arg=permit_type,
+        )
 
         if "invalid" in result:
             raise MiPermitError(
@@ -456,7 +464,8 @@ class MiPermitBrowser:
         await cdp.wait_for_element("#VisitorSpanLength", timeout=ELEMENT_TIMEOUT)
 
         # Select the duration
-        duration_set = await cdp.evaluate(r"""
+        duration_set = await cdp.evaluate(
+            r"""
             (hours) => {
                 const select = document.querySelector("#VisitorSpanLength");
                 if (!select) return false;
@@ -464,7 +473,9 @@ class MiPermitBrowser:
                 select.dispatchEvent(new Event("change", {bubbles: true}));
                 return select.value === String(hours);
             }
-        """, arg=duration)
+        """,
+            arg=duration,
+        )
 
         if not duration_set:
             raise MiPermitError(
@@ -491,7 +502,9 @@ class MiPermitBrowser:
 
         _LOGGER.debug(
             "Filled permit form: reg=%s type=%s duration=%sh",
-            registration, permit_type, duration,
+            registration,
+            permit_type,
+            duration,
         )
 
     async def _confirm_modal(self, cdp: CDPSession) -> None:
@@ -519,6 +532,7 @@ class MiPermitBrowser:
 # CDP session implementation
 # ---------------------------------------------------------------------------
 
+
 class CDPSession:
     """Minimal async CDP client for driving a remote Browserless Chrome instance.
 
@@ -530,9 +544,7 @@ class CDPSession:
             await cdp.navigate("https://example.com")
     """
 
-    def __init__(
-        self, http: aiohttp.ClientSession, browserless_url: str
-    ) -> None:
+    def __init__(self, http: aiohttp.ClientSession, browserless_url: str) -> None:
         """Prepare a session; nothing connects until the context is entered."""
         self._http = http
         self._browserless_url = browserless_url
@@ -606,10 +618,13 @@ class CDPSession:
         """Poll the current page URL until it contains `fragment`."""
         deadline = asyncio.get_running_loop().time() + timeout
         while True:
-            result = await self._send("Runtime.evaluate", {
-                "expression": "window.location.href",
-                "returnByValue": True,
-            })
+            result = await self._send(
+                "Runtime.evaluate",
+                {
+                    "expression": "window.location.href",
+                    "returnByValue": True,
+                },
+            )
             current = result.get("result", {}).get("value", "")
             if fragment in current:
                 return
@@ -626,21 +641,20 @@ class CDPSession:
         """Poll until document.querySelector(selector) returns a non-null node."""
         deadline = asyncio.get_running_loop().time() + timeout
         while True:
-            result = await self._send("Runtime.evaluate", {
-                "expression": f"!!document.querySelector({json.dumps(selector)})",
-                "returnByValue": True,
-            })
+            result = await self._send(
+                "Runtime.evaluate",
+                {
+                    "expression": f"!!document.querySelector({json.dumps(selector)})",
+                    "returnByValue": True,
+                },
+            )
             if result.get("result", {}).get("value") is True:
                 return
             if asyncio.get_running_loop().time() >= deadline:
-                raise TimeoutError(
-                    f"Timed out waiting for element '{selector}'"
-                )
+                raise TimeoutError(f"Timed out waiting for element '{selector}'")
             await asyncio.sleep(POLL_INTERVAL)
 
-    async def wait_for_permits_or_empty(
-        self, timeout: float = ELEMENT_TIMEOUT
-    ) -> bool:
+    async def wait_for_permits_or_empty(self, timeout: float = ELEMENT_TIMEOUT) -> bool:
         """Wait for the permits table or the "no permits" alert.
 
         Returns True if the permits table is present, False if the page shows
@@ -657,10 +671,13 @@ class CDPSession:
         """
         deadline = asyncio.get_running_loop().time() + timeout
         while True:
-            result = await self._send("Runtime.evaluate", {
-                "expression": expression,
-                "returnByValue": True,
-            })
+            result = await self._send(
+                "Runtime.evaluate",
+                {
+                    "expression": expression,
+                    "returnByValue": True,
+                },
+            )
             state = result.get("result", {}).get("value")
             if state == "table":
                 return True
@@ -684,18 +701,20 @@ class CDPSession:
         else:
             call_expr = f"({expression})()"
 
-        result = await self._send("Runtime.evaluate", {
-            "expression": call_expr,
-            "returnByValue": True,
-            "awaitPromise": True,
-        })
+        result = await self._send(
+            "Runtime.evaluate",
+            {
+                "expression": call_expr,
+                "returnByValue": True,
+                "awaitPromise": True,
+            },
+        )
 
         # Surface JS exceptions as Python errors
         if "exceptionDetails" in result:
             detail = result["exceptionDetails"]
-            msg = (
-                detail.get("exception", {}).get("description")
-                or detail.get("text", "Unknown JS error")
+            msg = detail.get("exception", {}).get("description") or detail.get(
+                "text", "Unknown JS error"
             )
             raise MiPermitError(f"JavaScript error in page: {msg}")
 
@@ -703,7 +722,8 @@ class CDPSession:
 
     async def fill(self, selector: str, value: str) -> None:
         """Set an input's value and fire input/change events."""
-        await self.evaluate(r"""
+        await self.evaluate(
+            r"""
             (args) => {
                 const el = document.querySelector(args.selector);
                 if (!el) throw new Error("Element not found: " + args.selector);
@@ -711,17 +731,22 @@ class CDPSession:
                 el.dispatchEvent(new Event("input", {bubbles: true}));
                 el.dispatchEvent(new Event("change", {bubbles: true}));
             }
-        """, arg={"selector": selector, "value": value})
+        """,
+            arg={"selector": selector, "value": value},
+        )
 
     async def click(self, selector: str) -> None:
         """Click an element identified by CSS selector."""
-        await self.evaluate(r"""
+        await self.evaluate(
+            r"""
             (selector) => {
                 const el = document.querySelector(selector);
                 if (!el) throw new Error("Element not found: " + selector);
                 el.click();
             }
-        """, arg=selector)
+        """,
+            arg=selector,
+        )
 
     # ------------------------------------------------------------------
     # Internal CDP wiring
@@ -755,7 +780,9 @@ class CDPSession:
 
                 step = "attaching to the browser tab"
                 await _browser_request(
-                    browser_ws, 2, "Target.attachToTarget",
+                    browser_ws,
+                    2,
+                    "Target.attachToTarget",
                     {"targetId": target_id, "flatten": True},
                 )
 
@@ -776,7 +803,9 @@ class CDPSession:
                 if target_id is not None:
                     await _close_quietly(
                         _browser_request(
-                            browser_ws, 3, "Target.closeTarget",
+                            browser_ws,
+                            3,
+                            "Target.closeTarget",
                             {"targetId": target_id},
                         )
                     )
@@ -886,9 +915,7 @@ class CDPSession:
             return await asyncio.wait_for(fut, timeout=timeout)
         except TimeoutError as exc:
             self._pending.pop(msg_id, None)
-            raise TimeoutError(
-                f"CDP command '{method}' timed out"
-            ) from exc
+            raise TimeoutError(f"CDP command '{method}' timed out") from exc
 
 
 async def _browser_request(
@@ -898,9 +925,7 @@ async def _browser_request(
 
     Events and unrelated messages arriving in the meantime are skipped.
     """
-    await ws.send_str(
-        json.dumps({"id": msg_id, "method": method, "params": params})
-    )
+    await ws.send_str(json.dumps({"id": msg_id, "method": method, "params": params}))
     while True:
         ws_msg = await ws.receive()
         if ws_msg.type == aiohttp.WSMsgType.ERROR:

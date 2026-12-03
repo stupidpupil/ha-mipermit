@@ -1,4 +1,5 @@
 """Config flow and config entry unique ID tests."""
+
 from __future__ import annotations
 
 import logging
@@ -54,7 +55,11 @@ async def test_new_account_created_with_normalised_id(hass: HomeAssistant) -> No
     assert result["type"] is FlowResultType.CREATE_ENTRY
     entry = result["result"]
     assert entry.unique_id == "me@example.com"
-    assert entry.data == {"username": "Me@Example.com", "password": "pw", "cdp_url": CDP}
+    assert entry.data == {
+        "username": "Me@Example.com",
+        "password": "pw",
+        "cdp_url": CDP,
+    }
     assert entry.title == "MiPermit (Me@Example.com)"
     validate.assert_awaited_once()
 

@@ -1,4 +1,5 @@
 """CDPSession tests against a fake Browserless server."""
+
 from __future__ import annotations
 
 import asyncio

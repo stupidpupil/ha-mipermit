@@ -1,4 +1,5 @@
 """Config flow for MiPermit integration."""
+
 from __future__ import annotations
 
 import logging
@@ -89,7 +90,7 @@ class MiPermitConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "invalid_auth"
             except CannotConnect:
                 errors["base"] = "cannot_connect"
-            except (TimeoutError, SiteTimeout):
+            except TimeoutError, SiteTimeout:
                 errors["base"] = "timeout"
             except Exception:
                 _LOGGER.exception("Unexpected error during MiPermit config flow")

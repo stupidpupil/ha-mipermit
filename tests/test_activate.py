@@ -4,6 +4,7 @@ The browser steps themselves are replaced with stubs here; see
 test_cdp_session.py for the CDP layer and test_page_scripts.py for the
 in-page JavaScript.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -131,7 +132,11 @@ async def test_activations_for_one_account_do_not_overlap(
         log.append("end")
 
     await asyncio.gather(
-        make_browser(hass, _do_login=tracked_login).activate_permit("Op", "A1", "Red", 1),
-        make_browser(hass, _do_login=tracked_login).activate_permit("Op", "B2", "Red", 1),
+        make_browser(hass, _do_login=tracked_login).activate_permit(
+            "Op", "A1", "Red", 1
+        ),
+        make_browser(hass, _do_login=tracked_login).activate_permit(
+            "Op", "B2", "Red", 1
+        ),
     )
     assert log == ["start", "end", "start", "end"]

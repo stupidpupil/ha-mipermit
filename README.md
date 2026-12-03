@@ -44,7 +44,7 @@ Retrieves all currently **active** visitor permits for a given operator.
 
 | Parameter  | Type   | Required | Description                                          |
 |------------|--------|----------|------------------------------------------------------|
-| `operator` | string | Yes      | Car Park Operator name (e.g. `Cardiff City Council`) |
+| `operator` | string | Yes      | Car park operator name (e.g. `Cardiff City Council`) |
 
 
 ```yaml
@@ -71,7 +71,7 @@ Activates a new visitor permit.
 
 | Parameter      | Type    | Required | Description                                                           |
 |----------------|---------|----------|-----------------------------------------------------------------------|
-| `operator`     | string  | Yes      | Car Park Operator name (e.g. `Cardiff City Council`)                  |
+| `operator`     | string  | Yes      | Car park operator name (e.g. `Cardiff City Council`)                  |
 | `registration` | string  | Yes      | Vehicle registration number (e.g. `BD51SMR`)                         |
 | `permit_type`  | string  | Yes      | Case-sensitive regex matched against permit type options (e.g. `Red`) |
 | `duration`     | integer | Yes      | Duration in whole hours, 1–100 (e.g. `1`)                            |

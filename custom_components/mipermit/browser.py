@@ -346,12 +346,12 @@ class MiPermitBrowser:
         if form_index == -1:
             if match["matches"]:
                 raise MiPermitError(
-                    f"Car Park Operator '{operator}' is ambiguous on MiPermit; "
+                    f"Car park operator '{operator}' is ambiguous on MiPermit; "
                     f"it matches: {'; '.join(match['matches'])}"
                 )
             available = "; ".join(match["available"]) or "none"
             raise MiPermitError(
-                f"Car Park Operator '{operator}' not found on MiPermit "
+                f"Car park operator '{operator}' not found on MiPermit "
                 f"(available: {available})"
             )
 

@@ -57,7 +57,7 @@ def test_english_covers_every_action_and_field() -> None:
 
 @pytest.mark.parametrize(
     ("language", "name"),
-    [("en", "Activate Visitor Permit"), ("cy", "Actifadu trwydded ymwelydd")],
+    [("en", "Activate visitor permit"), ("cy", "Actifadu trwydded ymwelydd")],
 )
 async def test_home_assistant_loads_action_names(
     hass: HomeAssistant, language: str, name: str

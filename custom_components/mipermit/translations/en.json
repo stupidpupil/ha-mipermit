@@ -2,15 +2,15 @@
   "config": {
     "step": {
       "user": {
-        "title": "MiPermit Login",
+        "title": "MiPermit login",
         "description": "Enter your MiPermit account credentials.",
         "data": {
-          "username": "Phone/Email/Username",
+          "username": "Phone/email/username",
           "password": "Password"
         }
       },
       "cdp": {
-        "title": "Browserless Connection",
+        "title": "Browserless connection",
         "description": "Enter the WebSocket URL of your Browserless Chrome add-on. If you installed it from the alexbelgium repository with the default port, the value below should be correct.",
         "data": {
           "cdp_url": "Browserless CDP WebSocket URL"
@@ -18,7 +18,7 @@
       }
     },
     "error": {
-      "invalid_auth": "Invalid Username or Password. Please check your credentials.",
+      "invalid_auth": "Invalid username or password. Please check your credentials.",
       "cannot_connect": "Unable to connect. Check that the Browserless Chrome add-on is running and the CDP URL is correct.",
       "unknown": "An unexpected error occurred. See logs for details.",
       "timeout": "MiPermit didn't respond in time. The site may be slow, so try again. If this keeps happening, check your username and password."
@@ -29,29 +29,29 @@
   },
   "services": {
     "get_permits": {
-      "name": "Get Visitor Permits",
-      "description": "Retrieves all currently active visitor permits for the given Car Park Operator from MiPermit.",
+      "name": "Get visitor permits",
+      "description": "Retrieves all currently active visitor permits for the given car park operator from MiPermit.",
       "fields": {
         "operator": {
-          "name": "Car Park Operator",
-          "description": "The name of the Car Park Operator as shown on the MiPermit website (e.g. \"Cardiff City Council\"). Case is ignored; part of the name is accepted if it matches only one operator."
+          "name": "Car park operator",
+          "description": "The name of the car park operator as shown on the MiPermit website (e.g. \"Cardiff City Council\"). Case is ignored; part of the name is accepted if it matches only one operator."
         }
       }
     },
     "activate_permit": {
-      "name": "Activate Visitor Permit",
+      "name": "Activate visitor permit",
       "description": "Activates a new visitor permit for the given vehicle registration on MiPermit.",
       "fields": {
         "operator": {
-          "name": "Car Park Operator",
-          "description": "The name of the Car Park Operator as shown on the MiPermit website (e.g. \"Cardiff City Council\"). Case is ignored; part of the name is accepted if it matches only one operator."
+          "name": "Car park operator",
+          "description": "The name of the car park operator as shown on the MiPermit website (e.g. \"Cardiff City Council\"). Case is ignored; part of the name is accepted if it matches only one operator."
         },
         "registration": {
-          "name": "Vehicle Registration",
+          "name": "Vehicle registration",
           "description": "The vehicle registration number to issue the permit for (e.g. \"BD51SMR\"). Spaces are ignored."
         },
         "permit_type": {
-          "name": "Permit Type",
+          "name": "Permit type",
           "description": "A case-sensitive JavaScript regular expression matched against the permit type option text; the first matching option is used (e.g. \"Red\")."
         },
         "duration": {

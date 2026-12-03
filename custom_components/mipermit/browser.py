@@ -56,7 +56,7 @@ def normalise_registration(registration: str) -> str:
 def _describe(exc: BaseException) -> str:
     """Return a useful message even for exceptions with no text (e.g. timeouts)."""
     if isinstance(exc, TimeoutError) and not str(exc):
-        return f"Timed out after {SERVICE_TIMEOUT:.0f} seconds"
+        return f"Timed out after {SERVICE_TIMEOUT:g} seconds"
     return str(exc) or type(exc).__name__
 
 

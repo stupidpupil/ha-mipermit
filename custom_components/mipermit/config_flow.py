@@ -29,6 +29,15 @@ STEP_CDP_DATA_SCHEMA = vol.Schema(
 )
 
 
+def account_unique_id(username: str) -> str:
+    """Return the config entry unique ID for a MiPermit username.
+
+    MiPermit ignores case in usernames, so "Me@example.com " and
+    "me@example.com" are the same account.
+    """
+    return username.strip().lower()
+
+
 class MiPermitConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle the MiPermit config flow."""
 
@@ -45,7 +54,12 @@ class MiPermitConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
 
         if user_input is not None:
-            self._credentials = user_input
+            username = user_input[CONF_USERNAME].strip()
+            # Reject an already-configured account now, before asking for the
+            # Browserless URL and doing a full browser login.
+            await self.async_set_unique_id(account_unique_id(username))
+            self._abort_if_unique_id_configured()
+            self._credentials = {**user_input, CONF_USERNAME: username}
             # Move to CDP URL step
             return await self.async_step_cdp()
 
@@ -83,7 +97,8 @@ class MiPermitConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 _LOGGER.exception("Unexpected error during MiPermit config flow")
                 errors["base"] = "unknown"
             else:
-                await self.async_set_unique_id(data[CONF_USERNAME])
+                # Unique ID was set in step 1; check again in case the same
+                # account was added in another flow during validation.
                 self._abort_if_unique_id_configured()
                 return self.async_create_entry(
                     title=f"MiPermit ({data[CONF_USERNAME]})",

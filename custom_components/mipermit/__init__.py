@@ -8,8 +8,15 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 
-from .const import DOMAIN, SERVICE_GET_PERMITS, SERVICE_ACTIVATE_PERMIT, CONF_CDP_URL
+from .const import (
+    DOMAIN,
+    SERVICE_GET_PERMITS,
+    SERVICE_ACTIVATE_PERMIT,
+    CONF_CDP_URL,
+    CONF_USERNAME,
+)
 from .browser import MiPermitBrowser, normalise_registration
+from .config_flow import account_unique_id
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -33,6 +40,17 @@ ACTIVATE_PERMIT_SCHEMA = vol.Schema(
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up MiPermit from a config entry."""
+
+    # Entries created before unique IDs were normalised used the username
+    # exactly as typed. Bring them in line so duplicates are detected,
+    # unless another entry already holds the normalised ID.
+    unique_id = account_unique_id(entry.data[CONF_USERNAME])
+    if (
+        entry.unique_id != unique_id
+        and hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, unique_id)
+        is None
+    ):
+        hass.config_entries.async_update_entry(entry, unique_id=unique_id)
 
     async def handle_get_permits(call: ServiceCall) -> dict:
         """Handle the get_permits service call."""

@@ -1,6 +1,7 @@
 """Config flow for MiPermit integration."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -9,7 +10,7 @@ import voluptuous as vol
 from homeassistant import config_entries
 
 from .const import DOMAIN, CONF_USERNAME, CONF_PASSWORD, CONF_CDP_URL, DEFAULT_CDP_URL
-from .exceptions import InvalidCredentials, CannotConnect
+from .exceptions import InvalidCredentials, CannotConnect, SiteTimeout
 from .browser import MiPermitBrowser
 
 _LOGGER = logging.getLogger(__name__)
@@ -76,6 +77,8 @@ class MiPermitConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "invalid_auth"
             except CannotConnect:
                 errors["base"] = "cannot_connect"
+            except (SiteTimeout, asyncio.TimeoutError):
+                errors["base"] = "timeout"
             except Exception:  # noqa: BLE001
                 _LOGGER.exception("Unexpected error during MiPermit config flow")
                 errors["base"] = "unknown"

@@ -20,7 +20,8 @@
     "error": {
       "invalid_auth": "Invalid Username or Password. Please check your credentials.",
       "cannot_connect": "Unable to connect. Check that the Browserless Chrome add-on is running and the CDP URL is correct.",
-      "unknown": "An unexpected error occurred. See logs for details."
+      "unknown": "An unexpected error occurred. See logs for details.",
+      "timeout": "MiPermit didn't respond in time. The site may be slow, so try again. If this keeps happening, check your username and password."
     },
     "abort": {
       "already_configured": "This MiPermit account is already configured."

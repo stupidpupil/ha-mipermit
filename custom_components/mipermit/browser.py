@@ -17,7 +17,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 
 from .const import URL_LOGIN, URL_ACCOUNT
-from .exceptions import MiPermitError, InvalidCredentials, CannotConnect
+from .exceptions import MiPermitError, InvalidCredentials, CannotConnect, SiteTimeout
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -75,7 +75,11 @@ class MiPermitBrowser:
     # ------------------------------------------------------------------
 
     async def validate_login(self) -> None:
-        """Attempt a login and raise InvalidCredentials or CannotConnect on failure."""
+        """Attempt a login.
+
+        Raises InvalidCredentials, CannotConnect (Browserless problems) or
+        SiteTimeout / asyncio.TimeoutError (MiPermit too slow) on failure.
+        """
         async with CDPSession(self._cdp_url) as cdp:
             await self._do_login(cdp)
 
@@ -90,6 +94,9 @@ class MiPermitBrowser:
                     return {"success": True, "permits": permits}
         except MiPermitError as exc:
             return {"success": False, "error": str(exc)}
+        except asyncio.TimeoutError as exc:
+            _LOGGER.warning("get_permits timed out: %s", _describe(exc))
+            return {"success": False, "error": _describe(exc)}
         except Exception as exc:  # noqa: BLE001
             _LOGGER.exception("Unexpected error in get_active_permits")
             return {"success": False, "error": _describe(exc)}
@@ -136,6 +143,11 @@ class MiPermitBrowser:
                     }
                 if isinstance(exc, MiPermitError):
                     return {"success": False, "error": str(exc)}
+                if isinstance(exc, asyncio.TimeoutError):
+                    _LOGGER.warning(
+                        "activate_permit timed out: %s", _describe(exc)
+                    )
+                    return {"success": False, "error": _describe(exc)}
                 _LOGGER.exception("Unexpected error in activate_permit")
                 return {"success": False, "error": _describe(exc)}
 
@@ -171,19 +183,67 @@ class MiPermitBrowser:
     # ------------------------------------------------------------------
 
     async def _do_login(self, cdp: "CDPSession") -> None:
-        """Navigate to the login page, submit credentials, verify redirect."""
-        await cdp.navigate(URL_LOGIN)
-        await cdp.wait_for_element("#MemberNumber", timeout=ELEMENT_TIMEOUT)
+        """Log in to MiPermit.
+
+        Raises InvalidCredentials only when MiPermit visibly rejects the login,
+        and SiteTimeout when it simply doesn't respond in time, so that a slow
+        site isn't reported as a wrong password.
+        """
+        try:
+            await cdp.navigate(URL_LOGIN)
+            await cdp.wait_for_element("#MemberNumber", timeout=ELEMENT_TIMEOUT)
+        except asyncio.TimeoutError as exc:
+            raise SiteTimeout("The MiPermit login page didn't load in time") from exc
+
         await cdp.fill("#MemberNumber", self._username)
         await cdp.fill("#PIN", self._password)
+        cdp.clear_events()
         await cdp.click("button[type='submit']")
-        try:
-            await cdp.wait_for_url_contains("AccountManagement", timeout=NAV_TIMEOUT)
-        except asyncio.TimeoutError as exc:
-            raise InvalidCredentials(
-                "Login failed — check MiPermit username and password"
-            ) from exc
-        _LOGGER.debug("MiPermit login successful")
+
+        # Wait for either the account page or a visible error on the login
+        # page, whichever comes first.
+        deadline = asyncio.get_running_loop().time() + NAV_TIMEOUT
+        while True:
+            try:
+                state = await cdp.evaluate("""
+                    () => {
+                        if (location.href.includes("AccountManagement")) {
+                            return {ok: true};
+                        }
+                        const errors = Array.from(document.querySelectorAll(
+                            ".alert-danger, .validation-summary-errors, " +
+                            ".field-validation-error, .text-danger"
+                        ))
+                            .filter(el => el.offsetParent !== null)
+                            // MiPermit's alert puts the headline in <strong>,
+                            // followed by password-reset advice
+                            .map(el => (
+                                el.querySelector("strong") || el
+                            ).innerText.trim())
+                            .filter(text => text);
+                        return errors.length ? {error: errors.join(" ")} : null;
+                    }
+                """)
+            except CannotConnect:
+                raise
+            except MiPermitError:
+                # Typically "execution context destroyed" mid-navigation
+                state = None
+
+            if state and state.get("ok"):
+                _LOGGER.debug("MiPermit login successful")
+                return
+            if state and state.get("error"):
+                raise InvalidCredentials(
+                    f"MiPermit rejected the login: {state['error']}"
+                )
+            if asyncio.get_running_loop().time() >= deadline:
+                raise SiteTimeout(
+                    f"MiPermit didn't finish logging in within "
+                    f"{NAV_TIMEOUT:g} seconds. The site may be slow, or the "
+                    "username or password may be wrong."
+                )
+            await asyncio.sleep(POLL_INTERVAL)
 
     async def _navigate_to_operator(self, cdp: "CDPSession", operator: str) -> None:
         """Click 'Activate Visitor Permit', then submit the operator form."""

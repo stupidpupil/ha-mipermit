@@ -11,3 +11,7 @@ class InvalidCredentials(MiPermitError):
 
 class CannotConnect(MiPermitError):
     """Raised when the MiPermit site cannot be reached."""
+
+
+class SiteTimeout(MiPermitError):
+    """Raised when the MiPermit site doesn't respond in time."""

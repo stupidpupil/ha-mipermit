@@ -43,10 +43,18 @@ jobs:
       - name: Show versions
         run: python -c "import homeassistant.const as c; print('Home Assistant', c.__version__)"
 
-      # The page-script tests run in Node and are skipped without it; fail
-      # loudly here rather than skip silently.
-      - name: Check Node is available
-        run: node --version
+      # The page-script tests run in Node, and the permit scraper tests need
+      # its Temporal API; they're skipped without them, so fail loudly here
+      # rather than skip silently.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+
+      - name: Check Node has Temporal
+        run: |
+          node --version
+          node -e "Temporal.ZonedDateTime.from" ||
+            node --harmony-temporal -e "Temporal.ZonedDateTime.from"
 
       - name: Run tests
         run: pytest

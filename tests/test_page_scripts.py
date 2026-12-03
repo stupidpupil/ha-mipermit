@@ -2,7 +2,8 @@
 
 The page steps in MiPermitBrowser are driven through NodeCDP, which builds
 the call exactly as CDPSession.evaluate does and runs it in Node with a
-minimal fake DOM. Skipped when Node isn't installed.
+minimal fake DOM. Skipped when Node isn't installed; the permit scraper
+tests also need Node with the Temporal API (Node 26+, or --harmony-temporal).
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import asyncio
 import json
 import logging
 import shutil
+import subprocess
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -24,6 +26,31 @@ from custom_components.mipermit.exceptions import (
 )
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs Node")
+
+
+def _temporal_node_args() -> list[str] | None:
+    """Return the Node flags needed for Temporal, or None if it's unavailable.
+
+    MiPermit's page runs in Chrome, which has Temporal built in; Node has it
+    built in from 26, and behind a flag before that.
+    """
+    if shutil.which("node") is None:
+        return None
+    for args in ([], ["--harmony-temporal"]):
+        probe = subprocess.run(
+            ["node", *args, "-e", "Temporal.ZonedDateTime.from"],
+            capture_output=True,
+            check=False,
+        )
+        if probe.returncode == 0:
+            return args
+    return None
+
+
+NODE_ARGS = _temporal_node_args()
+needs_temporal = pytest.mark.skipif(
+    NODE_ARGS is None, reason="needs Node with the Temporal API"
+)
 
 # A fake document covering just the selectors MiPermitBrowser uses.
 FAKE_DOM = r"""
@@ -45,6 +72,7 @@ globalThis.Event = class {};
 globalThis.location = {href: PAGE.href || "about:blank"};
 globalThis.document = {
   querySelector(sel) {
+    if (sel === "#tblVisitorsCurrentBody") return PAGE.permits ? el({}) : null;
     if (sel === "#VisitorPermitType") return permitTypes;
     if (sel === "#VisitorSpanLength") return durations;
     if (sel.includes("validateVisitorPermit")) {
@@ -58,6 +86,19 @@ globalThis.document = {
     return null;
   },
   querySelectorAll(sel) {
+    if (sel === "#tblVisitorsCurrentBody tr") {
+      // Each row is {cell id: text}; the scraper finds cells by id prefix
+      return (PAGE.permits || []).map(cells => el({
+        querySelector(cellSel) {
+          const prefix = /^\[id\^=(.+)\]$/.exec(cellSel)[1];
+          const id = Object.keys(cells).find(id => id.startsWith(prefix));
+          return id === undefined ? null : el({innerText: cells[id]});
+        },
+      }));
+    }
+    if (sel === ".alert.alert-info") {
+      return (PAGE.infoAlerts || []).map(text => el({innerText: text}));
+    }
     if (sel.startsWith("form")) {
       return (PAGE.forms || []).map(text => el({innerText: text, querySelector: () => el({})}));
     }
@@ -94,6 +135,7 @@ class NodeCDP:
             call_expr = f"({expression})()"
         proc = await asyncio.create_subprocess_exec(
             "node",
+            *(NODE_ARGS or []),
             "-e",
             FAKE_DOM,
             json.dumps(self.page),
@@ -107,6 +149,14 @@ class NodeCDP:
         result = json.loads(out)
         self.calls.append((arg, result))
         return result
+
+    async def poll(
+        self, function: str, arg: Any = None, *, waiting_for: str, **_: Any
+    ) -> Any:
+        # The fake page never changes, so one look is enough
+        if value := await self.evaluate(function, arg):
+            return value
+        raise TimeoutError(f"Timed out waiting for {waiting_for}")
 
     def clear_events(self) -> None:
         pass
@@ -276,3 +326,83 @@ async def test_login_without_error_times_out_as_site_timeout(
     monkeypatch.setattr(browser, "NAV_TIMEOUT", 0.2)
     with pytest.raises(SiteTimeout, match="didn't finish logging in"):
         await mipermit._do_login(NodeCDP({"href": LOGIN, "alerts": alerts}))
+
+
+# --- Permits table ----------------------------------------------------------
+
+
+def permit_row(
+    stay_id: str,
+    registration: str,
+    remaining: str,
+    date_from: str = "01/06/2026 15:22:00",
+    date_to: str = "01/06/2026 16:22:00",
+) -> dict[str, str]:
+    """Return a permits table row with MiPermit's cell ids (suffixed by stay)."""
+    return {
+        f"tdVisitorsCurrentStayID{stay_id}": stay_id,
+        f"tdVisitorsCurrentVehicle{stay_id}": registration,
+        f"tdVisitorsCurrentValid{stay_id}": f"{date_from[:16]} to {date_to[11:16]}",
+        f"tdVisitorsCurrentRemainingTime{stay_id}": remaining,
+        f"tdVisitorsCurrentDateFrom{stay_id}": date_from,
+        f"tdVisitorsCurrentDateTo{stay_id}": date_to,
+    }
+
+
+@needs_temporal
+async def test_scrape_returns_active_permits_only(mipermit) -> None:
+    page = {
+        "permits": [
+            permit_row("101", "BD51SMR", "59 minutes\nActive"),
+            permit_row("102", "OLD1", "Expired"),
+            permit_row(
+                "103",
+                "WINTER1",
+                "2 hours\nActive",
+                date_from="01/12/2026 09:00:00",
+                date_to="01/12/2026 11:00:00",
+            ),
+        ]
+    }
+    assert await mipermit._scrape_active_permits(NodeCDP(page)) == [
+        {
+            "permitId": "101",
+            "registration": "BD51SMR",
+            "valid": "01/06/2026 15:22 to 16:22",
+            "remaining_time": "59 minutes",
+            "validFrom": "2026-06-01T15:22:00+01:00",  # British Summer Time
+            "validTo": "2026-06-01T16:22:00+01:00",
+            "status": "Active",
+        },
+        {
+            "permitId": "103",
+            "registration": "WINTER1",
+            "valid": "01/12/2026 09:00 to 11:00",
+            "remaining_time": "2 hours",
+            "validFrom": "2026-12-01T09:00:00+00:00",  # GMT
+            "validTo": "2026-12-01T11:00:00+00:00",
+            "status": "Active",
+        },
+    ]
+
+
+@needs_temporal
+async def test_scrape_tolerates_unexpected_cells(mipermit) -> None:
+    row = permit_row("101", "BD51SMR", "Active", date_from="soon")
+    del row["tdVisitorsCurrentStayID101"]
+    [permit] = await mipermit._scrape_active_permits(NodeCDP({"permits": [row]}))
+    assert permit["permitId"] == ""  # missing cell
+    assert permit["remaining_time"] == "Active"  # single-line cell kept whole
+    assert permit["validFrom"] is None  # unparseable date
+    assert permit["validTo"] == "2026-06-01T16:22:00+01:00"
+
+
+async def test_scrape_no_permits_message(mipermit) -> None:
+    page = {"infoAlerts": ["Some tip", "There are No Permits To Show for this date."]}
+    assert await mipermit._scrape_active_permits(NodeCDP(page)) == []
+
+
+async def test_scrape_waits_for_table_or_message(mipermit) -> None:
+    page = {"infoAlerts": ["Some tip"]}
+    with pytest.raises(TimeoutError, match="permits table or 'no permits' message"):
+        await mipermit._scrape_active_permits(NodeCDP(page))

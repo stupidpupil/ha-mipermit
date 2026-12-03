@@ -148,8 +148,10 @@ The tests run against a real Home Assistant, using Home Assistant's official
 `requirements_test.txt` pins the oldest supported Home Assistant (keep it in
 step with `homeassistant` in `hacs.json`). CI also runs the tests against the
 latest release on every push and weekly. The tests for the JavaScript that runs in
-MiPermit's pages also need [Node.js](https://nodejs.org/); they're skipped
-without it.
+MiPermit's pages also need [Node.js](https://nodejs.org/), and the permit
+scraper tests need its Temporal API (Node 26 or newer, or Node 24 run with
+`--harmony-temporal`, which the tests add automatically); they're skipped
+without them.
 
 ```sh
 python3.14 -m venv .venv

@@ -1,2 +1,4 @@
-# Pins Home Assistant (2026.10.4) and its test tooling. Bump together.
-pytest-homeassistant-custom-component==0.13.375
+# Home Assistant's official test package. Its version matches the Home
+# Assistant release it installs, so this pins the oldest supported HA
+# (keep in step with "homeassistant" in hacs.json). CI also tests the latest.
+pytest-homeassistant==2026.11.3

@@ -140,8 +140,11 @@ all_active_permits:
 
 ## Development
 
-The tests run against a real Home Assistant (pinned in `requirements_test.txt`)
-and need Python 3.14.2 or newer. The tests for the JavaScript that runs in
+The tests run against a real Home Assistant, using Home Assistant's official
+`pytest-homeassistant` package, and need Python 3.14.2 or newer.
+`requirements_test.txt` pins the oldest supported Home Assistant (keep it in
+step with `homeassistant` in `hacs.json`). CI also runs the tests against the
+latest release on every push and weekly. The tests for the JavaScript that runs in
 MiPermit's pages also need [Node.js](https://nodejs.org/); they're skipped
 without it.
 

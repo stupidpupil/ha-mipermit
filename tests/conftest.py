@@ -6,10 +6,7 @@ import pytest
 from custom_components.mipermit import browser
 
 
-@pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations):
-    """Let Home Assistant load custom_components/mipermit in every test."""
-    yield
+# pytest-homeassistant's hass fixture loads custom_components/ by default.
 
 
 @pytest.fixture(autouse=True)

@@ -14,5 +14,3 @@ CONF_CDP_URL = "cdp_url"
 DEFAULT_CDP_URL = "ws://homeassistant:3000"
 
 URL_LOGIN = "https://secure.mipermit.com/root/Application/Login.aspx"
-URL_ACCOUNT = "https://secure.mipermit.com/root/Account/AccountManagement.aspx"
-URL_VISITORS = "https://secure.mipermit.com/root/Account/VisitorsManagement.aspx"

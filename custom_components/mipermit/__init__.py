@@ -1,8 +1,6 @@
 """MiPermit integration for Home Assistant."""
 from __future__ import annotations
 
-import logging
-
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
@@ -17,8 +15,6 @@ from .const import (
 )
 from .browser import MiPermitBrowser, normalise_registration
 from .config_flow import account_unique_id
-
-_LOGGER = logging.getLogger(__name__)
 
 GET_PERMITS_SCHEMA = vol.Schema(
     {

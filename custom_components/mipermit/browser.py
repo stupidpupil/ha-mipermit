@@ -24,7 +24,7 @@ import aiohttp
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .const import URL_LOGIN, URL_ACCOUNT
+from .const import URL_LOGIN
 from .exceptions import MiPermitError, InvalidCredentials, CannotConnect, SiteTimeout
 
 _LOGGER = logging.getLogger(__name__)
@@ -542,7 +542,6 @@ class CDPSession:
         self._pending: dict[int, asyncio.Future] = {}
         self._events: asyncio.Queue = asyncio.Queue()
         self._listener_task: asyncio.Task | None = None
-        self._current_url: str = ""
         # Set by the listener when the tab websocket goes away
         self._connection_lost: CannotConnect | None = None
 
@@ -579,14 +578,13 @@ class CDPSession:
         self.clear_events()
         await self._send("Page.navigate", {"url": url})
         await self.wait_for_load(timeout=NAV_TIMEOUT)
-        self._current_url = url
 
     async def wait_for_load(self, timeout: float = NAV_TIMEOUT) -> None:
         """Wait until the page fires a loadEventFired CDP event."""
-        deadline = asyncio.get_event_loop().time() + timeout
+        deadline = asyncio.get_running_loop().time() + timeout
         while True:
             self._raise_if_lost()
-            remaining = deadline - asyncio.get_event_loop().time()
+            remaining = deadline - asyncio.get_running_loop().time()
             if remaining <= 0:
                 raise asyncio.TimeoutError("Timed out waiting for page load")
             try:
@@ -597,14 +595,14 @@ class CDPSession:
                     return
             except asyncio.TimeoutError:
                 # No event in this slice — check deadline and loop
-                if asyncio.get_event_loop().time() >= deadline:
+                if asyncio.get_running_loop().time() >= deadline:
                     raise asyncio.TimeoutError("Timed out waiting for page load")
 
     async def wait_for_url_contains(
         self, fragment: str, timeout: float = NAV_TIMEOUT
     ) -> None:
         """Poll the current page URL until it contains `fragment`."""
-        deadline = asyncio.get_event_loop().time() + timeout
+        deadline = asyncio.get_running_loop().time() + timeout
         while True:
             result = await self._send("Runtime.evaluate", {
                 "expression": "window.location.href",
@@ -612,9 +610,8 @@ class CDPSession:
             })
             current = result.get("result", {}).get("value", "")
             if fragment in current:
-                self._current_url = current
                 return
-            if asyncio.get_event_loop().time() >= deadline:
+            if asyncio.get_running_loop().time() >= deadline:
                 raise asyncio.TimeoutError(
                     f"Timed out waiting for URL to contain '{fragment}'. "
                     f"Current URL: {current}"
@@ -625,7 +622,7 @@ class CDPSession:
         self, selector: str, timeout: float = ELEMENT_TIMEOUT
     ) -> None:
         """Poll until document.querySelector(selector) returns a non-null node."""
-        deadline = asyncio.get_event_loop().time() + timeout
+        deadline = asyncio.get_running_loop().time() + timeout
         while True:
             result = await self._send("Runtime.evaluate", {
                 "expression": f"!!document.querySelector({json.dumps(selector)})",
@@ -633,7 +630,7 @@ class CDPSession:
             })
             if result.get("result", {}).get("value") is True:
                 return
-            if asyncio.get_event_loop().time() >= deadline:
+            if asyncio.get_running_loop().time() >= deadline:
                 raise asyncio.TimeoutError(
                     f"Timed out waiting for element '{selector}'"
                 )
@@ -656,7 +653,7 @@ class CDPSession:
                 return empty ? "empty" : null;
             })()
         """
-        deadline = asyncio.get_event_loop().time() + timeout
+        deadline = asyncio.get_running_loop().time() + timeout
         while True:
             result = await self._send("Runtime.evaluate", {
                 "expression": expression,
@@ -667,7 +664,7 @@ class CDPSession:
                 return True
             if state == "empty":
                 return False
-            if asyncio.get_event_loop().time() >= deadline:
+            if asyncio.get_running_loop().time() >= deadline:
                 raise asyncio.TimeoutError(
                     "Timed out waiting for permits table or 'no permits' message"
                 )

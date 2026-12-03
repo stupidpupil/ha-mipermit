@@ -1,7 +1,8 @@
 """CDP-based browser automation for MiPermit.
 
 Communicates with a remote Browserless Chrome instance using the Chrome
-DevTools Protocol (CDP) directly over WebSockets, with no dependency on
+DevTools Protocol (CDP) directly over WebSockets (via aiohttp, which Home
+Assistant already ships), with no dependency on
 Playwright or any other browser automation library.
 
 All public methods are async and run on the HA event loop. No executor
@@ -14,7 +15,10 @@ import json
 import logging
 from typing import Any
 
+import aiohttp
+
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import URL_LOGIN, URL_ACCOUNT
 from .exceptions import MiPermitError, InvalidCredentials, CannotConnect, SiteTimeout
@@ -70,6 +74,10 @@ class MiPermitBrowser:
         # Set just before the confirm button is clicked in activate_permit
         self._confirm_clicked = False
 
+    def _cdp_session(self) -> "CDPSession":
+        """Return a new CDP session using HA's shared aiohttp client."""
+        return CDPSession(async_get_clientsession(self._hass), self._cdp_url)
+
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
@@ -80,14 +88,14 @@ class MiPermitBrowser:
         Raises InvalidCredentials, CannotConnect (Browserless problems) or
         SiteTimeout / asyncio.TimeoutError (MiPermit too slow) on failure.
         """
-        async with CDPSession(self._cdp_url) as cdp:
+        async with self._cdp_session() as cdp:
             await self._do_login(cdp)
 
     async def get_active_permits(self, operator: str) -> dict[str, Any]:
         """Return all active permits for the given operator."""
         try:
             async with asyncio.timeout(SERVICE_TIMEOUT):
-                async with CDPSession(self._cdp_url) as cdp:
+                async with self._cdp_session() as cdp:
                     await self._do_login(cdp)
                     await self._navigate_to_operator(cdp, operator)
                     permits = await self._scrape_active_permits(cdp)
@@ -159,7 +167,7 @@ class MiPermitBrowser:
         duration: int,
     ) -> dict[str, Any]:
         """Do the work of activate_permit (without the error handling)."""
-        async with CDPSession(self._cdp_url) as cdp:
+        async with self._cdp_session() as cdp:
             await self._do_login(cdp)
             await self._navigate_to_operator(cdp, operator)
             await self._fill_permit_form(cdp, registration, permit_type, duration)
@@ -515,13 +523,17 @@ class CDPSession:
     target (tab), and exposes navigate / wait / evaluate / fill / click helpers.
 
     Use as an async context manager:
-        async with CDPSession(cdp_url) as cdp:
+        async with CDPSession(http_session, cdp_url) as cdp:
             await cdp.navigate("https://example.com")
     """
 
-    def __init__(self, browserless_url: str) -> None:
+    def __init__(
+        self, http: aiohttp.ClientSession, browserless_url: str
+    ) -> None:
+        self._http = http
         self._browserless_url = browserless_url
-        self._ws: Any = None          # websockets connection to the tab
+        # aiohttp websocket connection to the tab
+        self._ws: aiohttp.ClientWebSocketResponse | None = None
         self._msg_id = 0
         self._pending: dict[int, asyncio.Future] = {}
         self._events: asyncio.Queue = asyncio.Queue()
@@ -721,13 +733,6 @@ class CDPSession:
         again before CannotConnect is raised, since __aexit__ won't run when
         __aenter__ fails.
         """
-        try:
-            import websockets  # already in HA's dependency tree
-        except ImportError as exc:
-            raise CannotConnect(
-                "The 'websockets' package is not available in this HA environment"
-            ) from exc
-
         # Browserless exposes a CDP endpoint at /chromium (v2) or / (v1).
         # We connect at the browser level then open a fresh target (tab).
         base = self._browserless_url.rstrip("/")
@@ -738,7 +743,7 @@ class CDPSession:
 
         try:
             async with asyncio.timeout(CONNECT_TIMEOUT):
-                browser_ws = await websockets.connect(browser_ws_url)
+                browser_ws = await self._http.ws_connect(browser_ws_url)
 
                 step = "creating a browser tab"
                 result = await _browser_request(
@@ -756,7 +761,7 @@ class CDPSession:
                 # /devtools/page/<targetId>
                 tab_ws_url = f"{base}/devtools/page/{target_id}"
                 step = f"connecting to CDP tab at {tab_ws_url}"
-                self._ws = await websockets.connect(tab_ws_url)
+                self._ws = await self._http.ws_connect(tab_ws_url)
                 self._listener_task = asyncio.create_task(self._listen())
 
                 step = "enabling CDP domains"
@@ -810,9 +815,14 @@ class CDPSession:
         """
         reason = "connection to the browser closed"
         try:
-            async for raw in self._ws:
+            # Iteration stops when the websocket closes
+            async for ws_msg in self._ws:
+                if ws_msg.type == aiohttp.WSMsgType.ERROR:
+                    raise ws_msg.data
+                if ws_msg.type != aiohttp.WSMsgType.TEXT:
+                    continue
                 try:
-                    msg = json.loads(raw)
+                    msg = json.loads(ws_msg.data)
                 except json.JSONDecodeError:
                     continue
 
@@ -864,7 +874,7 @@ class CDPSession:
         self._pending[msg_id] = fut
 
         try:
-            await self._ws.send(json.dumps(payload))
+            await self._ws.send_str(json.dumps(payload))
         except Exception as exc:  # noqa: BLE001
             self._pending.pop(msg_id, None)
             raise CannotConnect(
@@ -881,15 +891,28 @@ class CDPSession:
 
 
 async def _browser_request(
-    ws: Any, msg_id: int, method: str, params: dict
+    ws: aiohttp.ClientWebSocketResponse, msg_id: int, method: str, params: dict
 ) -> dict:
     """Send a command on a browser-level websocket and return its result.
 
     Events and unrelated messages arriving in the meantime are skipped.
     """
-    await ws.send(json.dumps({"id": msg_id, "method": method, "params": params}))
+    await ws.send_str(
+        json.dumps({"id": msg_id, "method": method, "params": params})
+    )
     while True:
-        msg = json.loads(await ws.recv())
+        ws_msg = await ws.receive()
+        if ws_msg.type == aiohttp.WSMsgType.ERROR:
+            raise ws_msg.data
+        if ws_msg.type in (
+            aiohttp.WSMsgType.CLOSE,
+            aiohttp.WSMsgType.CLOSING,
+            aiohttp.WSMsgType.CLOSED,
+        ):
+            raise CannotConnect("Browserless closed the connection")
+        if ws_msg.type != aiohttp.WSMsgType.TEXT:
+            continue
+        msg = json.loads(ws_msg.data)
         if msg.get("id") != msg_id:
             continue
         if "error" in msg:

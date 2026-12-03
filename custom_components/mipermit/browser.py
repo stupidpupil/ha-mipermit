@@ -7,6 +7,10 @@ Playwright or any other browser automation library.
 
 All public methods are async and run on the HA event loop. No executor
 thread is needed.
+
+JavaScript run in the page is written as raw strings (r\"\"\"...\"\"\"), so
+regexes and escapes such as /\\d+/ or "\\n" are written exactly as they would
+be in a .js file. Keep the r prefix on any new snippet.
 """
 from __future__ import annotations
 
@@ -213,7 +217,7 @@ class MiPermitBrowser:
         deadline = asyncio.get_running_loop().time() + NAV_TIMEOUT
         while True:
             try:
-                state = await cdp.evaluate("""
+                state = await cdp.evaluate(r"""
                     () => {
                         if (location.href.includes("AccountManagement")) {
                             return {ok: true};
@@ -263,18 +267,18 @@ class MiPermitBrowser:
         # Pick the operator form. Prefer a form with a line of text exactly
         # equal to the operator name (ignoring case and surrounding spaces);
         # otherwise accept a substring match only if it is unambiguous.
-        match = await cdp.evaluate("""
+        match = await cdp.evaluate(r"""
             (operator) => {
-                const norm = s => s.replace(/\\s+/g, " ").trim().toLowerCase();
+                const norm = s => s.replace(/\s+/g, " ").trim().toLowerCase();
                 const wanted = norm(operator);
                 const forms = Array.from(document.querySelectorAll(
                     'form[action^="../Application/ModuleLander.aspx"]'
                 ));
                 const labels = forms.map(
-                    f => f.innerText.replace(/\\s+/g, " ").trim().slice(0, 80)
+                    f => f.innerText.replace(/\s+/g, " ").trim().slice(0, 80)
                 );
                 const exact = forms.flatMap((f, i) =>
-                    f.innerText.split("\\n").some(line => norm(line) === wanted)
+                    f.innerText.split("\n").some(line => norm(line) === wanted)
                         ? [i] : []
                 );
                 const partial = forms.flatMap((f, i) =>
@@ -304,7 +308,7 @@ class MiPermitBrowser:
 
         # Submit that form via JS — avoids needing to click through the DOM
         cdp.clear_events()
-        await cdp.evaluate("""
+        await cdp.evaluate(r"""
             (index) => {
                 const forms = Array.from(document.querySelectorAll(
                     'form[action^="../Application/ModuleLander.aspx"]'
@@ -333,11 +337,11 @@ class MiPermitBrowser:
             _LOGGER.debug("No permits to show; returning empty list")
             return []
 
-        rows: list[dict] = await cdp.evaluate("""
+        rows: list[dict] = await cdp.evaluate(r"""
             () => {
                 const results = [];
 
-                const mpdtRegExp = /(?<day>\\d{2})\\/(?<month>\\d{2})\\/(?<year>\\d{4}) (?<hour>\\d{2}):(?<minute>\\d{2}):(?<second>\\d{2})/
+                const mpdtRegExp = /(?<day>\d{2})\/(?<month>\d{2})\/(?<year>\d{4}) (?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2})/
 
                 const zonedDateTimeFromMiPermitDateTime = function(mpdt){
                     const match = mpdtRegExp.exec(mpdt);
@@ -372,7 +376,7 @@ class MiPermitBrowser:
 
                     if (!thirdCell.includes("Active")) continue;
 
-                    const parts = thirdCell.split("\\n");
+                    const parts = thirdCell.split("\n");
                     const remaining_time = parts.length > 1
                         ? parts[0].trim()
                         : thirdCell;
@@ -412,7 +416,7 @@ class MiPermitBrowser:
         # Find and select the first matching permit type option. The pattern
         # is compiled with JavaScript's RegExp (not Python's re), since that's
         # what actually runs; the two accept different syntax.
-        result = await cdp.evaluate("""
+        result = await cdp.evaluate(r"""
             (pattern) => {
                 let re;
                 try {
@@ -452,7 +456,7 @@ class MiPermitBrowser:
         await cdp.wait_for_element("#VisitorSpanLength", timeout=ELEMENT_TIMEOUT)
 
         # Select the duration
-        duration_set = await cdp.evaluate("""
+        duration_set = await cdp.evaluate(r"""
             (hours) => {
                 const select = document.querySelector("#VisitorSpanLength");
                 if (!select) return false;
@@ -468,7 +472,7 @@ class MiPermitBrowser:
             )
 
         # Click the Continue button
-        clicked = await cdp.evaluate("""
+        clicked = await cdp.evaluate(r"""
             () => {
                 // Prefer the button wired to MiPermit's validation handler;
                 // fall back to any button whose label is exactly "Continue".
@@ -643,7 +647,7 @@ class CDPSession:
         Returns True if the permits table is present, False if the page shows
         the empty-state alert. Raises asyncio.TimeoutError if neither appears.
         """
-        expression = """
+        expression = r"""
             (() => {
                 if (document.querySelector("#tblVisitorsCurrentBody")) return "table";
                 const empty = Array.from(
@@ -701,7 +705,7 @@ class CDPSession:
 
     async def fill(self, selector: str, value: str) -> None:
         """Set an input's value and fire input/change events."""
-        await self.evaluate("""
+        await self.evaluate(r"""
             (args) => {
                 const el = document.querySelector(args.selector);
                 if (!el) throw new Error("Element not found: " + args.selector);
@@ -713,7 +717,7 @@ class CDPSession:
 
     async def click(self, selector: str) -> None:
         """Click an element identified by CSS selector."""
-        await self.evaluate("""
+        await self.evaluate(r"""
             (selector) => {
                 const el = document.querySelector(selector);
                 if (!el) throw new Error("Element not found: " + selector);

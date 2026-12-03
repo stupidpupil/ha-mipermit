@@ -5,9 +5,7 @@ DOMAIN = "mipermit"
 SERVICE_GET_PERMITS = "get_permits"
 SERVICE_ACTIVATE_PERMIT = "activate_permit"
 
-# Config entry keys
-CONF_USERNAME = "username"
-CONF_PASSWORD = "password"
+# Config entry keys (username and password use homeassistant.const)
 CONF_CDP_URL = "cdp_url"
 
 # Default CDP WebSocket URL for the alexbelgium Browserless Chrome add-on

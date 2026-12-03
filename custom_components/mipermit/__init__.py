@@ -3,18 +3,13 @@
 from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 import voluptuous as vol
 
 from .browser import MiPermitBrowser, normalise_registration
 from .config_flow import account_unique_id
-from .const import (
-    CONF_CDP_URL,
-    CONF_USERNAME,
-    DOMAIN,
-    SERVICE_ACTIVATE_PERMIT,
-    SERVICE_GET_PERMITS,
-)
+from .const import CONF_CDP_URL, DOMAIN, SERVICE_ACTIVATE_PERMIT, SERVICE_GET_PERMITS
 
 GET_PERMITS_SCHEMA = vol.Schema(
     {
@@ -52,8 +47,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         """Handle the get_permits service call."""
         browser = MiPermitBrowser(
             hass,
-            entry.data["username"],
-            entry.data["password"],
+            entry.data[CONF_USERNAME],
+            entry.data[CONF_PASSWORD],
             entry.data[CONF_CDP_URL],
         )
         return await browser.get_active_permits(call.data["operator"])
@@ -62,8 +57,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         """Handle the activate_permit service call."""
         browser = MiPermitBrowser(
             hass,
-            entry.data["username"],
-            entry.data["password"],
+            entry.data[CONF_USERNAME],
+            entry.data[CONF_PASSWORD],
             entry.data[CONF_CDP_URL],
         )
         return await browser.activate_permit(

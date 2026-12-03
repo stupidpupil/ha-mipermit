@@ -6,10 +6,11 @@ import logging
 from typing import Any
 
 from homeassistant import config_entries
+from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 import voluptuous as vol
 
 from .browser import MiPermitBrowser
-from .const import CONF_CDP_URL, CONF_PASSWORD, CONF_USERNAME, DEFAULT_CDP_URL, DOMAIN
+from .const import CONF_CDP_URL, DEFAULT_CDP_URL, DOMAIN
 from .exceptions import CannotConnect, InvalidCredentials, SiteTimeout
 
 _LOGGER = logging.getLogger(__name__)

@@ -136,3 +136,27 @@ all_active_permits:
 
 - Spaces in `registration` are ignored and it is uppercased, so `bd51 smr`
   and `BD51SMR` are treated the same.
+
+
+## Development
+
+The tests run against a real Home Assistant (pinned in `requirements_test.txt`)
+and need Python 3.14.2 or newer. The tests for the JavaScript that runs in
+MiPermit's pages also need [Node.js](https://nodejs.org/); they're skipped
+without it.
+
+```sh
+python3.14 -m venv .venv
+.venv/bin/pip install -r requirements_test.txt
+.venv/bin/pytest
+```
+
+- `tests/test_config_flow.py`: the setup flow, unique IDs, and setup/unload.
+- `tests/test_activate.py`: `activate_permit` error handling, time limits and
+  locking, with the browser steps stubbed out.
+- `tests/test_cdp_session.py`: the Browserless/CDP connection, against a fake
+  Browserless server.
+- `tests/test_page_scripts.py`: the in-page JavaScript, run in Node against a
+  fake MiPermit page.
+
+None of the tests contact MiPermit or need Browserless.

@@ -137,6 +137,9 @@ all_active_permits:
 - Spaces in `registration` are ignored and it is uppercased, so `bd51 smr`
   and `BD51SMR` are treated the same.
 
+- The setup screens and action descriptions are available in English and
+  Welsh (Cymraeg). The responses, including error messages, are in English.
+
 
 ## Development
 
@@ -161,6 +164,8 @@ python3.14 -m venv .venv
   Browserless server.
 - `tests/test_page_scripts.py`: the in-page JavaScript, run in Node against a
   fake MiPermit page.
+- `tests/test_translations.py`: every translation has the same strings as
+  English, and English names every action and field.
 
 None of the tests contact MiPermit or need Browserless.
 

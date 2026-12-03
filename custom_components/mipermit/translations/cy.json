@@ -1,0 +1,71 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Mewngofnodi i MiPermit",
+        "description": "Rhowch fanylion eich cyfrif MiPermit.",
+        "data": {
+          "username": "Ffôn/E-bost/Enw defnyddiwr",
+          "password": "Cyfrinair"
+        }
+      },
+      "cdp": {
+        "title": "Cysylltiad Browserless",
+        "description": "Rhowch URL WebSocket eich ychwanegyn Browserless Chrome. Os gwnaethoch ei osod o ystorfa alexbelgium gyda'r porth diofyn, dylai'r gwerth isod fod yn gywir.",
+        "data": {
+          "cdp_url": "URL WebSocket CDP Browserless"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Enw defnyddiwr neu gyfrinair annilys. Gwiriwch eich manylion.",
+      "cannot_connect": "Methu cysylltu. Gwiriwch fod ychwanegyn Browserless Chrome yn rhedeg a bod yr URL CDP yn gywir.",
+      "unknown": "Digwyddodd gwall annisgwyl. Gweler y logiau am fanylion.",
+      "timeout": "Ni ymatebodd MiPermit mewn pryd. Efallai fod y wefan yn araf, felly rhowch gynnig arall arni. Os yw hyn yn dal i ddigwydd, gwiriwch eich enw defnyddiwr a'ch cyfrinair."
+    },
+    "abort": {
+      "already_configured": "Mae'r cyfrif MiPermit hwn wedi'i ffurfweddu'n barod."
+    }
+  },
+  "services": {
+    "get_permits": {
+      "name": "Cael trwyddedau ymwelwyr",
+      "description": "Yn nôl o MiPermit yr holl drwyddedau ymwelwyr sy'n weithredol ar hyn o bryd gan y gweithredwr maes parcio a nodwyd.",
+      "fields": {
+        "operator": {
+          "name": "Gweithredwr maes parcio",
+          "description": "Enw'r gweithredwr maes parcio fel y mae'n ymddangos ar wefan MiPermit (e.e. \"Cardiff City Council\"). Anwybyddir priflythrennau; derbynnir rhan o'r enw os yw'n cyfateb i un gweithredwr yn unig."
+        }
+      }
+    },
+    "activate_permit": {
+      "name": "Actifadu trwydded ymwelydd",
+      "description": "Yn actifadu trwydded ymwelydd newydd ar MiPermit ar gyfer rhif cofrestru'r cerbyd a nodwyd.",
+      "fields": {
+        "operator": {
+          "name": "Gweithredwr maes parcio",
+          "description": "Enw'r gweithredwr maes parcio fel y mae'n ymddangos ar wefan MiPermit (e.e. \"Cardiff City Council\"). Anwybyddir priflythrennau; derbynnir rhan o'r enw os yw'n cyfateb i un gweithredwr yn unig."
+        },
+        "registration": {
+          "name": "Rhif cofrestru'r cerbyd",
+          "description": "Rhif cofrestru'r cerbyd i roi'r drwydded iddo (e.e. \"BD51SMR\"). Anwybyddir bylchau."
+        },
+        "permit_type": {
+          "name": "Math o drwydded",
+          "description": "Mynegiad rheolaidd JavaScript sy'n sensitif i briflythrennau, a gaiff ei gymharu â thestun opsiynau math y drwydded; defnyddir yr opsiwn cyntaf sy'n cyfateb (e.e. \"Red\")."
+        },
+        "duration": {
+          "name": "Hyd (oriau)",
+          "description": "Hyd y drwydded mewn oriau cyfan (e.e. 1 am awr, 4 am 4 awr)."
+        }
+      }
+    }
+  },
+  "selector": {
+    "duration": {
+      "unit_of_measurement": {
+        "hours": "awr"
+      }
+    }
+  }
+}

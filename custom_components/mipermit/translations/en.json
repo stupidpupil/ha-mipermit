@@ -26,5 +26,46 @@
     "abort": {
       "already_configured": "This MiPermit account is already configured."
     }
+  },
+  "services": {
+    "get_permits": {
+      "name": "Get Visitor Permits",
+      "description": "Retrieves all currently active visitor permits for the given Car Park Operator from MiPermit.",
+      "fields": {
+        "operator": {
+          "name": "Car Park Operator",
+          "description": "The name of the Car Park Operator as shown on the MiPermit website (e.g. \"Cardiff City Council\"). Case is ignored; part of the name is accepted if it matches only one operator."
+        }
+      }
+    },
+    "activate_permit": {
+      "name": "Activate Visitor Permit",
+      "description": "Activates a new visitor permit for the given vehicle registration on MiPermit.",
+      "fields": {
+        "operator": {
+          "name": "Car Park Operator",
+          "description": "The name of the Car Park Operator as shown on the MiPermit website (e.g. \"Cardiff City Council\"). Case is ignored; part of the name is accepted if it matches only one operator."
+        },
+        "registration": {
+          "name": "Vehicle Registration",
+          "description": "The vehicle registration number to issue the permit for (e.g. \"BD51SMR\"). Spaces are ignored."
+        },
+        "permit_type": {
+          "name": "Permit Type",
+          "description": "A case-sensitive JavaScript regular expression matched against the permit type option text; the first matching option is used (e.g. \"Red\")."
+        },
+        "duration": {
+          "name": "Duration (hours)",
+          "description": "The duration of the permit in whole hours (e.g. 1 for 1 hour, 4 for 4 hours)."
+        }
+      }
+    }
+  },
+  "selector": {
+    "duration": {
+      "unit_of_measurement": {
+        "hours": "hours"
+      }
+    }
   }
 }
